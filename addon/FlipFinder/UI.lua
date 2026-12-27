@@ -104,7 +104,7 @@ end
 local function nameOf(d) return d.name or itemName(d.id) or "lädt …" end
 
 local rows = {}
-for i = 1, ROWS do
+for i = 1, 11 do
   local r = CreateFrame("Button", nil, mid); r:SetSize(500, ROWH); r:SetPoint("TOPLEFT", 20, -100 - (i - 1) * ROWH)
   r.sel = fill(r, { 0.15, 0.17, 0.195 }); r.sel:SetAllPoints()
   local hl = r:CreateTexture(nil, "HIGHLIGHT"); hl:SetColorTexture(1, 1, 1, 0.04); hl:SetAllPoints()
@@ -123,7 +123,7 @@ mid:SetScript("OnMouseWheel", function(_, d) offset = math.max(0, math.min(#data
 
 render = function()
   for i, r in ipairs(rows) do
-    local d = data[i + offset]
+    local d = i <= ROWS and data[i + offset] or nil
     r.d = d; r:SetShown(d ~= nil)
     if d then
       local h = d.head ~= nil
@@ -287,6 +287,7 @@ body = function()
   dEdge:SetShown(item or tab == "news" and d ~= nil); dIcon:SetShown(dEdge:IsShown()); big:SetShown(tab == "book"); box:Hide()
   for i = 1, 3 do setButton(i) end
   for _, r in ipairs(kv) do r:Hide() end
+  inp:SetPoint("BOTTOMLEFT", 22, tab == "craft" and 68 or 122); qL:SetText(tab == "craft" and "Wie viele willst du herstellen?" or "Anzahl")
   dName:ClearAllPoints(); dSub:ClearAllPoints(); dName:SetText(""); dSub:SetText(""); clearChart()
   if tab == "book" then dSub:SetPoint("TOPLEFT", 22, -22); D_.book() return end
   dName:SetPoint("TOPLEFT", 78, -25); dSub:SetPoint("TOPLEFT", 78, -47); dName:SetWidth(210); dSub:SetWidth(228)
@@ -301,7 +302,7 @@ body = function()
   local x = d.id and FF.items[d.id]
   dSub:SetText(x and (x.sold .. " Verkäufe pro Tag") or "Keine Verkaufsdaten")
   local tall = tab == "chart"
-  local height = tall and 170 or tab == "sell" and 60 or 90
+  local height = tall and 170 or (tab == "sell" or tab == "buy") and 60 or 90
   local dir = x and FF.DIR[x.dir]
   local ok, ch = drawLine(d.id and FF.History(d.id) or {}, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
   if ok then
@@ -320,7 +321,7 @@ local function noteBox(d, x, selling)
   else setBox(dir[2] < 0 and "Warten kann sich lohnen" or "Besser heute kaufen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good") end
 end
 
-local function listButton(i, d) setButton(i, "Auf die Einkaufsliste", function() FF.AddItem(d.id, 1); say((itemName(d.id) or "Das Item") .. " steht auf „" .. FF.List().name .. "“.") end) end
+local function listButton(i, d) setButton(i, "Auf die Einkaufsliste", function() FF.AddItem(d.id, 1); say((itemName(d.id) or "Das Item") .. " steht auf „" .. FF.Home().name .. "“.") end) end
 -- gemeinsamer Kaufknopf; max = höchster sinnvoller Stückpreis oder nil
 local function buyButton(d, max)
   if not atAH or not live then openAH() return end
@@ -364,7 +365,8 @@ function D_.buy(d, x)
   local r = FF.BestRecipe(d.id)
   if r and not (live and live.commodity) then setButton(3, "Lieber die Zutaten kaufen", function()
     tremove(FF.List().items, d.index)
-    for _, z in ipairs(r.reagents) do FF.AddItem(z[1], z[2] * math.ceil(d.n / r.qty)) end
+    if FF.List().build and #FF.List().items == 0 then FF.RemoveList(db.cur) end
+    if not FF.Build(r, d.n, itemName(d.id) or "Item") then say("Du hast schon alles Material dafür.") end
     sel, live = nil, nil; refresh(true)
   end) end
 end
@@ -398,12 +400,19 @@ function D_.craft(d, x)
   local r = d.recipe
   dSub:SetText((PROF[r.prof] or r.prof) .. (x and ", " .. x.sold .. " Verkäufe pro Tag" or ""))
   local cost, profit = FF.Craft(r)
+  local n = math.ceil(qty() / r.qty)
+  if cost then cost = cost * n end
+  if profit then profit = profit * n end
   local t = {}
-  for i, z in ipairs(r.reagents) do if i <= 6 then t[#t + 1] = { z[2] .. "x " .. (itemName(z[1]) or "lädt …"), FF.items[z[1]] and M(FF.items[z[1]].mkt * z[2]) or "nicht im AH" } end end
+  for i, z in ipairs(r.reagents) do if i <= 6 then t[#t + 1] = { z[2] * n .. "x " .. (itemName(z[1]) or "lädt …"), FF.items[z[1]] and M(FF.items[z[1]].mkt * z[2] * n) or "nicht im AH" } end end
   t[#t + 1] = { "Material zusammen", cost and M(cost) or "–", WHITE, WHITE }
   if profit then t[#t + 1] = { "Gewinn nach Gebühr", M(profit), profit < 0 and RED or GOLD, WHITE } end
   setLines(t)
-  setButton(2, "Zutaten auf die Einkaufsliste", function() for _, z in ipairs(r.reagents) do FF.AddItem(z[1], z[2]) end say("Zutaten stehen auf „" .. FF.List().name .. "“.") end)
+  inpOn = true; tip = nil; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
+  setButton(2, "Einkaufsreiter anlegen", function()
+    if not FF.Build(r, qty(), nameOf(d)) then say("Du hast schon alles Material dafür.") return end
+    tab, offset, sel, live = "buy", 0, nil, nil; refresh(true)
+  end)
 end
 function D_.chart(d, x)
   local s, n, v = 0, 0, FF.History(d.id)
@@ -452,6 +461,8 @@ function FF.Select(d, index)
   query(); render(); detail()
 end
 nextRow = function()
+  local l = FF.List()
+  if tab == "buy" and l.build and #l.items == 0 then say("Alle Zutaten für „" .. l.name .. "“ sind erledigt."); cancelQuote(); FF.RemoveList(db.cur); sel, live, offset = nil, nil, 0; refresh(true) return end
   local pos = sel and sel.pos or 1
   cancelQuote(); sel, live = nil, nil; refresh()
   for step = 0, #data do
@@ -669,12 +680,60 @@ function build.news()
   add(news, "Patchnotes und Ankündigungen"); add(cal, "Feiertage im Spielkalender")
 end
 
+-- Reiter unter „Einkaufen“: die eigene Liste und je Bauvorhaben einer
+local bar = CreateFrame("Frame", nil, mid); bar:SetSize(500, 30); bar:SetPoint("TOPLEFT", 20, -62)
+local chips = {}
+local function chip(i, name, w, on, fn, del)
+  local c = chips[i]
+  if not c then
+    c = CreateFrame("Button", nil, bar); c.bg = fill(c, WHITE); c.bg:SetAllPoints()
+    c.mark = fill(c, GOLD, 1, "ARTWORK"); c.mark:SetPoint("BOTTOMLEFT", 0, 0); c.mark:SetHeight(2)
+    c.label = text(c, 13, WHITE); c.label:SetPoint("LEFT", 10, 0)
+    c.x = link(c, nil); c.x:SetPoint("RIGHT", -8, 0); c.x:Set("x"); c.x:SetWidth(18)
+    chips[i] = c
+  end
+  c:SetSize(w, 30); c.mark:SetWidth(w); c.mark:SetShown(on); c.label:SetWidth(w - (del and 34 or 16)); c.label:SetText(name); color(c.label, on and WHITE or SOFT)
+  local b = on and 0.17 or 0.11; c.bg:SetColorTexture(b, b + 0.01, b + 0.03, 1)
+  c.x:SetShown(del ~= nil); c.x:SetScript("OnClick", del); c:SetScript("OnClick", fn); c:Show()
+  return c
+end
+local function strip()
+  local jobs, home, hi = {}, FF.Home()
+  for i = #db.lists, 1, -1 do if db.lists[i].build then jobs[#jobs + 1] = i end end
+  local on = tab == "buy" and #jobs > 0
+  bar:SetShown(on); ROWS = on and 10 or 11
+  head:ClearAllPoints(); head:SetPoint("TOPLEFT", 20, on and -96 or -66)
+  for i, r in ipairs(rows) do r:ClearAllPoints(); r:SetPoint("TOPLEFT", 20, (on and -130 or -100) - (i - 1) * ROWH) end
+  for _, c in ipairs(chips) do c:Hide() end
+  if not on then return end
+  local function go(i) return function() cancelQuote(); db.cur, offset, sel, live = i, 0, nil, nil; refresh(true) end end
+  -- drei Bau-Reiter passen nebeneinander; der offene ist immer dabei, die übrigen stehen im Menü
+  local show, rest = {}, {}
+  for _, i in ipairs(jobs) do if i == db.cur or #show < ((db.cur == hi or #show > 0 and show[1] == db.cur) and 3 or 2) then show[#show + 1] = i else rest[#rest + 1] = i end end
+  while #show > 3 do rest[#rest + 1] = tremove(show, 1) end
+  local more = #rest > 0
+  local x, w = 114, math.min(170, ((more and 446 or 500) - 114 - (#show - 1) * 4) / #show)
+  chip(1, home.name, 110, db.cur == hi, go(hi)):SetPoint("TOPLEFT", 0, 0)
+  for k, i in ipairs(show) do
+    chip(k + 1, db.lists[i].name, w, db.cur == i, go(i), function() cancelQuote(); local cur = db.cur; local l = db.lists[cur]; FF.RemoveList(i); if i ~= cur then for j, z in ipairs(db.lists) do if z == l then db.cur = j end end end sel, live, offset = nil, nil, 0; refresh(true) end):SetPoint("TOPLEFT", x, 0)
+    x = x + w + 4
+  end
+  if more then
+    local c; c = chip(#show + 2, "+" .. #rest, 46, false, function()
+      local t = { { "Weitere Bauvorhaben" } }
+      for _, i in ipairs(rest) do t[#t + 1] = { db.lists[i].name, go(i) } end
+      menu(c, t)
+    end); c:SetPoint("TOPLEFT", 454, 0)
+  end
+end
+
 local EMPTY = { flips = "Gerade keine Flips mit diesen Filtern.", buy = "Die Liste ist leer. Lege Items über „Auf die Einkaufsliste“ hinein.", sell = "Nichts Verkäufliches in den Taschen.", craft = "Kein Rezept gefunden.", chart = "Kein Item gefunden.", book = "Noch keine Verkäufe. Sie zählen ab jetzt, sobald du die Post abholst.", news = "Gerade keine Neuigkeiten." }
 refresh = function(first)
   if not db or not f:IsShown() then return end
   for k, b in pairs(tabs) do b.bg:SetShown(k == tab); color(b.label, k == tab and WHITE or SOFT) end
   server.label:SetText(SETNAME[db.set] .. (faction == "horde" and ", Horde" or ", Allianz")); stand:SetText("Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()))
   data = {}
+  strip()
   local q = search:GetText():lower()
   local a, b, c = build[tab](function(id, n) if q == "" then return true end n = n or itemName(id); return n ~= nil and n:lower():find(q, 1, true) ~= nil end)
   head.t:SetText(a or ""); head.c1:SetText(b or ""); head.c2:SetText(c or ""); hr:SetShown(a ~= nil)
@@ -683,7 +742,7 @@ refresh = function(first)
   L1:Show(); L2:Show()
   if tab == "flips" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Set("Filter")
   elseif tab == "sell" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Hide()
-  elseif tab == "buy" then L1:Set("Import"); L2:Set("Liste: " .. FF.List().name)
+  elseif tab == "buy" then L1:Set("Import"); L2:Set("Liste: " .. FF.Home().name)
   elseif tab == "craft" then L1:Set(PROF[prof] or prof or "Alle Berufe"); L2:Hide()
   elseif tab == "chart" then L1:Set(trend == 0 and "Alle Prognosen" or trend < 0 and "Nur fallende" or "Nur steigende"); L2:Set((SORT[db.sort] or SORT[1])[1])
   elseif tab == "book" then L1:Set(db.days == 0 and "Alles" or "Letzte " .. db.days .. " Tage"); L2:Hide()
@@ -756,10 +815,10 @@ L2:SetScript("OnClick", function()
     t[1] = { "Sortieren nach" }
     for i, s in ipairs(SORT) do t[#t + 1] = { s[1], function() db.sort = i; again() end, (db.sort or 1) == i } end
   else
-    for i, l in ipairs(db.lists) do t[#t + 1] = { l.name, function() db.cur = i; again() end, db.cur == i } end
+    for i, l in ipairs(db.lists) do if not l.build then t[#t + 1] = { l.name, function() db.cur = i; again() end, db.cur == i } end end
     t[#t + 1] = { "Liste bearbeiten" }
-    t[#t + 1] = { "Neue Liste anlegen", function() db.lists[#db.lists + 1] = { name = "Liste " .. (#db.lists + 1), items = {} }; db.cur = #db.lists; again() end }
-    t[#t + 1] = { "„" .. FF.List().name .. "“ löschen", function() menu(L2, { { "Wirklich löschen?" }, { "Ja, löschen", function() tremove(db.lists, db.cur); if #db.lists == 0 then db.lists[1] = { name = "Meine Liste", items = {} } end db.cur = 1; again() end }, { "Nein", function() end } }) end }
+    t[#t + 1] = { "Neue Liste anlegen", function() db.lists[#db.lists + 1] = { name = "Liste " .. (#t - 1), items = {} }; db.cur = #db.lists; again() end }
+    t[#t + 1] = { "„" .. FF.List().name .. "“ löschen", function() menu(L2, { { "Wirklich löschen?" }, { "Ja, löschen", function() FF.RemoveList(db.cur); again() end }, { "Nein", function() end } }) end }
   end
   menu(L2, t)
 end)
@@ -896,6 +955,103 @@ f:SetScript("OnShow", function()
   if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4]) else f:SetPoint("CENTER", 0, 0) end
   refresh(true)
 end)
+-- ---------- Berufsfenster ----------
+local bySpell, craftUI, craftForm
+local function recipeOf(info)
+  if not info or not FF.recipes then return nil end
+  if not bySpell then bySpell = {}; for _, r in ipairs(FF.recipes) do bySpell[r.spell] = r end end
+  return bySpell[info.recipeID]
+end
+-- kurz für die Rezeptliste: nur die größte Einheit
+local function short(c)
+  local a = math.abs(c)
+  return (c < 0 and "−" or "+") .. (a >= 10000 and math.floor(a / 10000) .. "g" or a >= 100 and math.floor(a / 100) .. "s" or math.floor(a) .. "c")
+end
+local function craftRow(row, node)
+  local d = node and node.GetData and node:GetData()
+  if not d or not d.recipeInfo or not row.Label then if row.goblin then row.goblin:SetText("") end return end
+  local t = row.goblin
+  if not t then t = text(row, 11, GOLD, "RIGHT"); row.goblin = t end
+  local r = recipeOf(d.recipeInfo)
+  local _, p = nil, nil
+  if r then _, p = FF.Craft(r) end
+  if not p then t:SetText("") return end
+  p = p / r.qty; t:SetText(short(p)); color(t, p > 0 and GOLD or GREY)
+  local lock = row.LockedIcon and row.LockedIcon:IsShown() and 18 or 0
+  t:ClearAllPoints(); t:SetPoint("RIGHT", -6 - lock, 0)
+  local count = row.Count and row.Count:IsShown() and row.Count:GetStringWidth() or 0
+  local w = row:GetWidth() - t:GetStringWidth() - count - lock - 36
+  if w > 40 and row.Label:GetWidth() > w then row.Label:SetWidth(w) end
+end
+local function craftPanel(form)
+  local p = CreateFrame("Frame", nil, form); p:SetHeight(104); p:EnableMouse(true); p:SetFrameLevel(form:GetFrameLevel() + 30)
+  fill(p, { 0.082, 0.09, 0.106 }):SetAllPoints()
+  local t = text(p, 12, GOLD); t:SetPoint("TOPLEFT", 10, -7); t:SetText("Market Goblin")
+  p.rows = {}
+  for i = 1, 4 do
+    local l, v = text(p, 12, SOFT), text(p, 12, WHITE, "RIGHT")
+    l:SetPoint("TOPLEFT", 10, -8 - i * 18); v:SetPoint("TOPRIGHT", p, "TOPLEFT", 166, -8 - i * 18); p.rows[i] = { l = l, v = v }
+  end
+  p.box = input(p, 76, 30); p.box:SetNumeric(true); p.box:SetMaxLetters(4); p.box:SetPoint("TOPRIGHT", -44, -26)
+  local function step(d) return function() p.box:SetText(tostring(math.max(1, math.min(9999, p.n() + d)))); p.show() end end
+  local mi, pl = flat(p, 32, 30, 16, { 0.165, 0.18, 0.205 }, WHITE, step(-1)), flat(p, 32, 30, 16, { 0.165, 0.18, 0.205 }, WHITE, step(1))
+  mi:SetPoint("TOPRIGHT", -122, -26); pl:SetPoint("TOPRIGHT", -10, -26); mi.label:SetText("-"); pl.label:SetText("+")
+  local many = text(p, 11, GREY, "RIGHT"); many:SetPoint("TOPRIGHT", -10, -8); many:SetText("Wie viele?")
+  function p.n() return math.max(1, tonumber(p.box:GetText()) or 1) end
+  local function line(i, l, v, c) p.rows[i].l:SetText(l or ""); p.rows[i].v:SetText(v or ""); color(p.rows[i].v, c or WHITE) end
+  function p.show()
+    local r, x = p.recipe, FF.items[p.recipe.id]
+    local times = math.ceil(p.n() / r.qty)
+    local cost, profit = FF.Craft(r)
+    line(1, "Material", cost and M(cost * times) or "–")
+    line(2, "Verkauf", profit and M((cost + profit) * times) or "–")
+    line(3, "Gewinn", profit and M(profit * times) or "–", profit and (profit > 0 and GOLD or RED) or GREY)
+    local w, c = word(x); line(4, "Prognose", w, c)
+  end
+  p.box:SetScript("OnTextChanged", function(_, user) if user then p.show() end end)
+  local buy = flat(p, 144, 32, 12, { 0.94, 0.77, 0.33 }, { 0.09, 0.08, 0.04 }, function()
+    local l = FF.Build(p.recipe, p.n(), p.name)
+    if not l then say("Du hast schon alles Material dafür.") return end
+    cancelQuote(); tab, offset, sel, live = "buy", 0, nil, nil
+    if f:IsShown() then refresh(true)
+    elseif atAH then if ahTab then embed() else f:Show() end
+    else say("Der Einkaufsreiter „" .. l.name .. "“ ist angelegt und wartet im Auktionshaus auf dich.") end
+  end)
+  buy:SetPoint("BOTTOMRIGHT", -10, 8); buy.label:SetText("Material kaufen")
+  function p.set(info)
+    local r = recipeOf(info)
+    p:SetShown(r ~= nil)
+    if not r then return end
+    if p.recipe ~= r then p.box:SetText(tostring(r.qty)) end
+    p.recipe, p.name = r, r.id > 0 and itemName(r.id) or info.name or "Verzauberung"
+    -- im Fenster unten; ist dort zu wenig Platz, darunter
+    p:ClearAllPoints(); p:SetPoint("BOTTOMLEFT", 8, 8); p:SetPoint("BOTTOMRIGHT", -8, 8)
+    local low, base = form.Reagents and form.Reagents:IsShown() and form.Reagents:GetBottom(), form:GetBottom()
+    if low and base and low < base + 114 then
+      p:ClearAllPoints(); p:SetPoint("TOPLEFT", ProfessionsFrame, "BOTTOMLEFT", 0, -2); p:SetPoint("TOPRIGHT", ProfessionsFrame, "BOTTOMRIGHT", 0, -2)
+    end
+    p.show()
+  end
+  return p
+end
+local function addCraft()
+  local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+  if craftUI or not page or not page.SchematicForm then return craftUI ~= nil end
+  craftForm = page.SchematicForm
+  craftUI = craftPanel(craftForm)
+  hooksecurefunc(craftForm, "Init", function(_, info)
+    craftUI.set(info)
+    C_Timer.After(0, function() craftUI.set(craftForm:GetRecipeInfo()) end) -- Reagenzien haben erst jetzt ihren Platz
+  end)
+  craftUI.set(craftForm:GetRecipeInfo())
+  local list = page.RecipeList and page.RecipeList.ScrollBox
+  if list and ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
+    if list:GetView() then list:ForEachFrame(craftRow) end
+    ScrollUtil.AddInitializedFrameCallback(list, function(_, row, node) craftRow(row, node) end, FF)
+  end
+  return true
+end
+
 f:SetScript("OnHide", function() cancelQuote(); sel, live = nil, nil; blocker:Hide(); if embedded and not f:IsShown() then embedded = false; lookSelected() end end)
 
 local E = {}
@@ -968,6 +1124,11 @@ function E.AUCTION_HOUSE_SHOW_ERROR() if stage then local buy = not stage.post; 
 local function blocked(addon) if addon == "FlipFinder" and stage and stage.sent then db.twoClicks = true; stage.sent, stage.ask = nil, true; detail() end end
 E.ADDON_ACTION_BLOCKED, E.ADDON_ACTION_FORBIDDEN = blocked, blocked
 function E.BAG_UPDATE_DELAYED() if f:IsShown() and not stage and (tab == "sell" or tab == "buy") then refresh() end end
+function E.TRADE_SKILL_SHOW()
+  local tries = 0
+  local function try() tries = tries + 1; if not addCraft() and tries < 20 then C_Timer.After(0.1, try) end end
+  C_Timer.After(0, try)
+end
 function E.MAIL_SHOW()
   mailOpen = true
   if not mailBtn then

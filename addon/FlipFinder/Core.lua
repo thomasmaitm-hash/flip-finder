@@ -146,9 +146,65 @@ function FF.ParseList(s)
   return #l.items > 0 and l or nil
 end
 function FF.List() return FF.db.lists[FF.db.cur] end
-function FF.AddItem(id, n)
-  for _, e in ipairs(FF.List().items) do if e.id == id then e.n = e.n + n return end end
-  table.insert(FF.List().items, { id = id, n = n })
+local function put(l, id, n)
+  for _, e in ipairs(l.items) do if e.id == id then e.n = e.n + n return end end
+  table.insert(l.items, { id = id, n = n })
+end
+-- Eigene Listen und Bau-Reiter liegen zusammen in db.lists; ein Bau-Reiter hat das Feld build.
+-- Home ist die zuletzt benutzte eigene Liste, dorthin gehen einzelne Items.
+function FF.Home()
+  local db = FF.db
+  if not FF.List().build then db.home = db.cur end
+  local l = db.lists[db.home or 0]
+  if not l or l.build then
+    db.home = nil
+    for i, x in ipairs(db.lists) do if not x.build then db.home = i break end end
+    if not db.home then db.lists[#db.lists + 1] = { name = "Meine Liste", items = {} }; db.home = #db.lists end
+  end
+  return db.lists[db.home], db.home
+end
+function FF.AddItem(id, n) put(FF.Home(), id, n) end
+-- löscht eine Liste oder einen Reiter und zeigt danach die eigene Liste
+function FF.RemoveList(i)
+  local db = FF.db
+  local _, home = FF.Home()
+  table.remove(db.lists, i)
+  if home > i then home = home - 1 elseif home == i then home = nil end
+  if not db.lists[1] then db.lists[1] = { name = "Meine Liste", items = {} } end
+  db.home = home; db.cur = home or 1
+  local _, h = FF.Home(); db.cur = h
+end
+-- Was für andere Bau-Reiter schon da ist, zählt nicht noch einmal
+local function free(id, own)
+  local n = C_Item.GetItemCount(id, true, false, true) + (FF.db.pend[id] or 0)
+  for _, l in ipairs(FF.db.lists) do
+    if l.build and l ~= own and l.req and l.req[id] then
+      local open = 0
+      for _, e in ipairs(l.items) do if e.id == id then open = e.n end end
+      n = n - math.max(0, l.req[id] - open)
+    end
+  end
+  return math.max(0, n)
+end
+-- Bau-Reiter für n Stück, nur mit dem fehlenden Material. Für dasselbe Rezept wird die Menge im
+-- vorhandenen Reiter erhöht. Fehlt nichts, entsteht kein Reiter und das Ergebnis ist nil.
+function FF.Build(r, n, name)
+  local db, times, l, at = FF.db, math.ceil(n / r.qty), nil, nil
+  FF.Home()
+  for i, x in ipairs(db.lists) do if x.build == r.spell and x.id == r.id then l, at = x, i end end
+  l = l or { build = r.spell, id = r.id, n = 0 }
+  l.n = l.n + times * r.qty; l.name = l.n .. "x " .. name; l.items, l.req = {}, {}
+  for _, z in ipairs(r.reagents) do l.req[z[1]] = (l.req[z[1]] or 0) + z[2] * l.n / r.qty end
+  for _, z in ipairs(r.reagents) do
+    local miss = l.req[z[1]] - free(z[1], l)
+    local seen = false
+    for _, e in ipairs(l.items) do seen = seen or e.id == z[1] end
+    if miss > 0 and not seen then l.items[#l.items + 1] = { id = z[1], n = miss } end
+  end
+  if #l.items == 0 then if at then FF.RemoveList(at) end return nil end
+  if not at then db.lists[#db.lists + 1] = l; at = #db.lists end
+  db.cur = at
+  return l
 end
 
 -- ---------- Buchhaltung ----------
