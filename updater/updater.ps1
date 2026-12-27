@@ -1,4 +1,4 @@
-﻿# Flip-Finder Updater: lädt die EU-Preise und schreibt sie in das WoW-Addon.
+﻿# Auktionshaus-Helfer Updater: lädt die EU-Preise und schreibt sie in das WoW-Addon.
 # Preise: Data by Umbral Market (https://umbralmarket.com/forever)
 param([switch]$Install, [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
@@ -80,7 +80,7 @@ if ($Install) {
     $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$(Join-Path $dir 'unsichtbar.js')`""
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(1) -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Description 'Lädt Auktionshaus-Preise für das WoW-Addon Flip-Finder' -Force | Out-Null
+    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Description 'Lädt Auktionshaus-Preise für das WoW-Addon Auktionshaus-Helfer' -Force | Out-Null
     Write-Host 'Fertig. Die Preise werden ab jetzt stündlich im Hintergrund aktualisiert.' -ForegroundColor Green
     exit 0
   } catch { Write-Host "Fehler: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }

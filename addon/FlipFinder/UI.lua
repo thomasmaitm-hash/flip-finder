@@ -1,4 +1,4 @@
--- Flip-Finder, Oberfläche. Kaufen, Einstellen und Abbrechen passieren nur nach einem Klick des Spielers.
+-- Auktionshaus-Helfer, Oberfläche. Kaufen, Einstellen und Abbrechen passieren nur nach einem Klick des Spielers.
 local FF, D = FlipFinder, FlipFinderData
 local M, AH = FF.Money, C_AuctionHouse
 local ROWS, ROWH = 11, 42
@@ -15,7 +15,7 @@ local tab, offset, data, sel, live, stage = "flips", 0, {}, nil, nil, nil
 local done, skipped, owned, prof = {}, {}, {}, nil
 local trend = 0
 local refresh, render, detail, nextRow
-local function say(t) print("|cfff0c454Flip-Finder:|r " .. t) end
+local function say(t) print("|cfff0c454Auktionshaus-Helfer:|r " .. t) end
 
 -- ---------- Bausteine ----------
 local function fill(p, c, a, layer) local t = p:CreateTexture(nil, layer or "BACKGROUND"); t:SetColorTexture(c[1], c[2], c[3], a or 1); return t end
@@ -57,7 +57,7 @@ tinsert(UISpecialFrames, "FlipFinderFrame")
 fill(f, { 0, 0, 0 }):SetAllPoints()
 local function area(x, w, c) local a = CreateFrame("Frame", nil, f); a:SetPoint("TOPLEFT", x, -1); a:SetSize(w, 598); fill(a, c, 1, "BORDER"):SetAllPoints(); return a end
 local side, mid, info = area(1, 149, { 0.055, 0.063, 0.075 }), area(150, 540, { 0.082, 0.09, 0.106 }), area(690, 329, { 0.106, 0.118, 0.137 })
-local brand = text(side, 17, WHITE); brand:SetPoint("TOPLEFT", 20, -22); brand:SetText("Flip-Finder")
+local brand = text(side, 17, WHITE); brand:SetPoint("TOPLEFT", 20, -12); brand:SetWordWrap(true); brand:SetText("Auktionshaus-\nHelfer")
 
 local TABS = { { "flips", "Flips" }, { "buy", "Einkaufen" }, { "sell", "Verkaufen" }, { "craft", "Herstellen" }, { "chart", "Kursverlauf" }, { "book", "Buchhaltung" }, { "news", "Neuigkeiten" } }
 local tabs, menu = {}, nil
@@ -902,10 +902,11 @@ f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, d)
   local x = d and d.id and FF.items[d.id]
   if not x or tip ~= GameTooltip then return end
-  tip:AddDoubleLine("Flip-Finder Marktwert", M(x.mkt), 0.94, 0.77, 0.33, 1, 1, 1)
+  tip:AddDoubleLine("Marktwert", M(x.mkt), 0.94, 0.77, 0.33, 1, 1, 1)
   local w, c = word(x)
   tip:AddDoubleLine(x.sold .. " Verkäufe pro Tag", w, 0.94, 0.77, 0.33, c[1], c[2], c[3])
 end)
 
 SLASH_FLIPFINDER1 = "/flip"
+SLASH_FLIPFINDER2 = "/auktion"
 SlashCmdList.FLIPFINDER = function() f:SetShown(not f:IsShown()) end
