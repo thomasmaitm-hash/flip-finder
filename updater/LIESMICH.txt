@@ -1,11 +1,11 @@
-﻿Auktionshaus-Helfer für WoW Forever (EU)
+﻿Market Goblin für WoW Forever (EU)
 
 INSTALLIEREN ODER AKTUALISIEREN
 1. WoW beenden.
 2. Diese Zip vollständig entpacken.
 3. "Installieren.cmd" doppelklicken. Warnt Windows, auf "Weitere Informationen" und "Trotzdem ausführen" klicken.
 4. Falls gefragt: den Ordner von WoW Forever auswählen (darin liegt "Interface").
-5. WoW starten, /auktion eingeben (/flip geht auch).
+5. WoW starten, /goblin eingeben.
 
 Deine Einkaufslisten bleiben beim Aktualisieren erhalten.
 Die Preise und Prognosen werden danach stündlich geladen, solange der PC läuft.

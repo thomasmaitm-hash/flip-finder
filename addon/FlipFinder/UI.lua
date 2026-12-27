@@ -1,4 +1,4 @@
--- Auktionshaus-Helfer, Oberfläche. Kaufen, Einstellen und Abbrechen passieren nur nach einem Klick des Spielers.
+-- Market Goblin, Oberfläche. Kaufen, Einstellen und Abbrechen passieren nur nach einem Klick des Spielers.
 local FF, D = FlipFinder, FlipFinderData
 local M, AH = FF.Money, C_AuctionHouse
 local ROWS, ROWH = 11, 42
@@ -15,7 +15,7 @@ local tab, offset, data, sel, live, stage = "flips", 0, {}, nil, nil, nil
 local done, skipped, owned, prof = {}, {}, {}, nil
 local trend = 0
 local refresh, render, detail, nextRow
-local function say(t) print("|cfff0c454Auktionshaus-Helfer:|r " .. t) end
+local function say(t) print("|cfff0c454Market Goblin:|r " .. t) end
 
 -- ---------- Bausteine ----------
 local function fill(p, c, a, layer) local t = p:CreateTexture(nil, layer or "BACKGROUND"); t:SetColorTexture(c[1], c[2], c[3], a or 1); return t end
@@ -51,13 +51,14 @@ end
 local f = CreateFrame("Frame", "FlipFinderFrame", UIParent)
 f:SetSize(1020, 600); f:SetPoint("CENTER", 0, 0); f:SetFrameStrata("HIGH"); f:SetToplevel(true); f:Hide()
 f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton"); f:SetClampedToScreen(true)
-f:SetScript("OnDragStart", f.StartMoving)
-f:SetScript("OnDragStop", function() f:StopMovingOrSizing(); local p, _, r, x, y = f:GetPoint(1); db.pos = { p, r, x, y } end)
+local embedded, ahTab = false, nil
+f:SetScript("OnDragStart", function() if not embedded then f:StartMoving() end end)
+f:SetScript("OnDragStop", function() if embedded then return end f:StopMovingOrSizing(); local p, _, r, x, y = f:GetPoint(1); db.pos = { p, r, x, y } end)
 tinsert(UISpecialFrames, "FlipFinderFrame")
 fill(f, { 0, 0, 0 }):SetAllPoints()
 local function area(x, w, c) local a = CreateFrame("Frame", nil, f); a:SetPoint("TOPLEFT", x, -1); a:SetSize(w, 598); fill(a, c, 1, "BORDER"):SetAllPoints(); return a end
 local side, mid, info = area(1, 149, { 0.055, 0.063, 0.075 }), area(150, 540, { 0.082, 0.09, 0.106 }), area(690, 329, { 0.106, 0.118, 0.137 })
-local brand = text(side, 17, WHITE); brand:SetPoint("TOPLEFT", 20, -12); brand:SetWordWrap(true); brand:SetText("Auktionshaus-\nHelfer")
+local brand = text(side, 17, WHITE); brand:SetPoint("TOPLEFT", 20, -12); brand:SetWordWrap(true); brand:SetText("Market\nGoblin")
 
 local TABS = { { "flips", "Flips" }, { "buy", "Einkaufen" }, { "sell", "Verkaufen" }, { "craft", "Herstellen" }, { "chart", "Kursverlauf" }, { "book", "Buchhaltung" }, { "news", "Neuigkeiten" } }
 local tabs, menu = {}, nil
@@ -238,7 +239,8 @@ local box = CreateFrame("Frame", nil, info); box:SetSize(284, 60); local boxBg =
 local boxT, boxB = text(box, 13, RED), text(box, 12.5, { 0.9, 0.86, 0.85 })
 boxT:SetPoint("TOPLEFT", 12, -9); boxB:SetPoint("TOPLEFT", 12, -26); boxB:SetWidth(260); boxB:SetWordWrap(true)
 local inp = CreateFrame("Frame", nil, info); inp:SetSize(284, 54); inp:SetPoint("BOTTOMLEFT", 22, 122)
-local priceBox, qtyBox = input(inp, 112, 34), input(inp, 64, 34); qtyBox:SetNumeric(true)
+local priceBox, qtyBox = input(inp, 112, 34), input(inp, 64, 34); qtyBox:SetNumeric(true); qtyBox:SetMaxLetters(5)
+local inpOn, tip, minus, plus, hint = false, nil, nil, nil, nil
 local pL, qL, tL = text(inp, 12, GREY), text(inp, 12, GREY), text(inp, 12, GREY)
 pL:SetText("Preis pro Stück"); qL:SetText("Anzahl"); tL:SetText("Laufzeit")
 pL:SetPoint("TOPLEFT", 0, 0); priceBox:SetPoint("BOTTOMLEFT", 0, 0)
@@ -268,11 +270,21 @@ local function word(x) local d = x and FF.DIR[x.dir]; if not d then return "kein
 local function qty() return math.max(1, tonumber(qtyBox:GetText()) or 1) end
 local function openAH() setButton(1, atAH and "Preis wird geprüft …" or "Nur im Auktionshaus möglich", nil, false) end
 
+-- Mengenwahl beim Kaufen: weniger, mehr, Vorschlag übernehmen
+local function setQty(n) if stage and stage.sent then return end cancelQuote(); qtyBox:SetText(tostring(math.max(1, math.min(99999, n)))); if sel then sel.own = true end detail() end
+minus = flat(inp, 34, 34, 17, { 0.165, 0.18, 0.205 }, WHITE, function() setQty(qty() - 1) end); minus:SetPoint("BOTTOMLEFT", 0, 0); minus.label:SetText("-")
+plus = flat(inp, 34, 34, 17, { 0.165, 0.18, 0.205 }, WHITE, function() setQty(qty() + 1) end); plus:SetPoint("BOTTOMLEFT", 106, 0); plus.label:SetText("+")
+hint = flat(inp, 132, 34, 13, { 0.165, 0.18, 0.205 }, { 0.83, 0.84, 0.86 }, function() if tip then setQty(tip) end end); hint:SetPoint("BOTTOMRIGHT", 0, 0)
+local function buyInputs(on) minus:SetShown(on); plus:SetShown(on); hint:SetShown(on and tip ~= nil); if tip then hint.label:SetText("Vorschlag: " .. tip) end end
+
 local D_ = {}
-detail = function()
+local body
+-- Das Eingabefeld darf beim Tippen nie kurz verschwinden, sonst verliert es im Spiel den Cursor
+detail = function() inpOn = false; body(); inp:SetShown(inpOn) end
+body = function()
   local d = sel
   local item = tab ~= "book" and tab ~= "news" and d ~= nil
-  dEdge:SetShown(item or tab == "news" and d ~= nil); dIcon:SetShown(dEdge:IsShown()); big:SetShown(tab == "book"); inp:Hide(); box:Hide()
+  dEdge:SetShown(item or tab == "news" and d ~= nil); dIcon:SetShown(dEdge:IsShown()); big:SetShown(tab == "book"); box:Hide()
   for i = 1, 3 do setButton(i) end
   for _, r in ipairs(kv) do r:Hide() end
   dName:ClearAllPoints(); dSub:ClearAllPoints(); dName:SetText(""); dSub:SetText(""); clearChart()
@@ -316,7 +328,7 @@ local function buyButton(d, max)
   if not o then setButton(1, "Gerade kein Angebot", nil, false) return end
   if max and o[1] > max then setButton(1, "Zu teuer geworden, weiter", function() done[d.key] = GetTime(); nextRow() end) return end
   local n = live.commodity and qty() or 1
-  inp:SetShown(live.commodity); priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 0, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0)
+  inpOn = live.commodity; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
   local sum, got = FF.CostFor(live.offers, n)
   if stage then
     if stage.ask then setButton(1, "Bestätigen: " .. stage.n .. "x für " .. M(stage.total), FF.Confirm)
@@ -332,6 +344,12 @@ function D_.flips(d, x)
   setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
   if fl.risky then setBox("Riskant", fl.why) else
     local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
+  end
+  if live and live.commodity and not fl.risky then
+    local n, good = qty(), 0
+    for _, o in ipairs(live.offers) do if o[1] > fl.max then break end good = good + o[2] end
+    if good > 0 and n > good then setBox("Die Menge ist zu groß", "Nur die ersten " .. good .. " Stück kosten höchstens " .. M(fl.max) .. ".")
+    elseif n > fl.sold then setBox("Das dauert beim Verkaufen", "Davon werden nur etwa " .. fl.sold .. " Stück am Tag verkauft.") end
   end
   buyButton(d, fl.max); listButton(2, d)
 end
@@ -371,7 +389,7 @@ function D_.sell(d, x)
   setLines(t)
   if x and o and o[1] < x.target * 0.7 and x.dir ~= 1 and x.dir ~= 2 then setBox("Preis ist gerade niedrig", "Üblich sind " .. M(x.target) .. ". Warten kann sich lohnen.") else noteBox(d, x, true) end
   if not atAH or not live then openAH() else
-    inp:Show(); priceBox:Show(); pL:Show(); durBtn:Show(); tL:Show(); durBtn.label:SetText(DURATION[db.dur]); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 120, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 120, 0)
+    inpOn = true; buyInputs(false); priceBox:Show(); pL:Show(); durBtn:Show(); tL:Show(); durBtn.label:SetText(DURATION[db.dur]); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 120, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 120, 0)
     setButton(1, stage and (stage.wait and "Wird eingestellt …" or "Bestätigen: " .. n .. "x einstellen") or n .. "x einstellen", FF.Post, price ~= nil and not (stage and stage.wait))
   end
   setButton(2, "Überspringen", function() skipped[d.key] = true; nextRow() end)
@@ -428,8 +446,8 @@ end
 function FF.QueryOwned() if atAH then C_Timer.After(0.2, function() if atAH then AH.QueryOwnedAuctions({}) end end) end end
 function FF.Select(d, index)
   cancelQuote()
-  sel, live = d, nil
-  sel.pos = index
+  sel, live, tip = d, nil, nil
+  sel.pos = index; sel.own = nil
   priceBox:SetText(""); qtyBox:SetText(tostring(tab == "flips" and 1 or d.n or 1))
   query(); render(); detail()
 end
@@ -475,7 +493,7 @@ local function readResults(isCommodity)
     if price then priceBox:SetText(M(price)) end
   elseif tab == "flips" and isCommodity then
     local fl = FF.Flip(sel.id, db.way, t[1] and t[1][1])
-    if fl then qtyBox:SetText(tostring(math.max(1, FF.FlipCount(t, fl.max, fl.sold, BUDGET[db.budget] > 0 and math.min(BUDGET[db.budget], GetMoney()) or GetMoney())))) end
+    if fl then tip = math.max(1, FF.FlipCount(t, fl.max, fl.sold, BUDGET[db.budget] > 0 and math.min(BUDGET[db.budget], GetMoney()) or GetMoney())); if not sel.own then qtyBox:SetText(tostring(tip)) end end
   end
   detail()
 end
@@ -494,13 +512,14 @@ function FF.Confirm()
 end
 local function bought()
   if not sel or not stage then return end
-  local id, n = sel.id, stage.n
+  local id, n, single = sel.id, stage.n, stage.auction ~= nil
   FF.Bought(id, n, stage.total)
   say(n .. "x " .. (itemName(id) or "Ware") .. " für " .. M(stage.total) .. " gekauft. Die Ware kommt per Post.")
   stage = nil
   if tab == "buy" then
     local l = FF.List().items
     for i, e in ipairs(l) do if e.id == id then e.n = e.n - n; if e.n <= 0 then tremove(l, i) end break end end
+  elseif single then query(); render(); detail() return
   else done[sel.key] = GetTime() end
   nextRow()
 end
@@ -520,11 +539,20 @@ function FF.Post()
   stage = again and { post = true } or { post = true, wait = true }
   detail()
 end
-local function edited(_, user) if user then if stage and not stage.wait then cancelQuote() end detail() end end
+local function edited(e, user) if user then if e == qtyBox and sel then sel.own = true end if stage and not stage.wait then cancelQuote() end detail() end end
 qtyBox:SetScript("OnTextChanged", edited); priceBox:SetScript("OnTextChanged", edited)
 
 -- ---------- Inhalte der Bereiche ----------
 local build = {}
+-- Sortierung im Kursverlauf; Items ohne Prognose stehen bei den Prognosen immer unten
+local SORT = {
+  { "Meistgehandelt", function(d) return d.score end },
+  { "Stärkster Anstieg", function(d) return d.dir end },
+  { "Stärkster Fall", function(d) return d.dir == 0 and -9 or -d.dir end },
+  { "Teuerste zuerst", function(d) return d.mkt end },
+  { "Billigste zuerst", function(d) return -d.mkt end },
+  { "Meiste Verkäufe", function(d) return d.sold end },
+}
 function build.flips(match)
   local from, budget, now = db.way == 2 and FF.neutral or FF.items, BUDGET[db.budget], GetTime()
   for id in pairs(from) do
@@ -609,10 +637,12 @@ function build.chart(match)
     local dir = FF.DIR[x.dir]
     if (trend == 0 or dir and dir[2] == trend) and (dir or FF.history[id]) and match(id) then
       local w, c = word(x)
-      data[#data + 1] = { key = "k" .. id, id = id, score = x.mkt * x.sold, c1 = M(x.mkt), c2 = w, cc = c }
+      data[#data + 1] = { key = "k" .. id, id = id, score = x.mkt * x.sold, mkt = x.mkt, sold = x.sold, dir = x.dir, c1 = M(x.mkt), c2 = w, cc = c }
     end
   end
-  table.sort(data, function(a, b) if a.score == b.score then return a.id < b.id end return a.score > b.score end)
+  local s = SORT[db.sort] or SORT[1]
+  for _, d in ipairs(data) do d.v = s[2](d) end
+  table.sort(data, function(a, b) if a.v ~= b.v then return a.v > b.v end if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
   return "Item", "Marktwert", "Nächste 3 Tage"
 end
 function build.book(match)
@@ -655,14 +685,14 @@ refresh = function(first)
   elseif tab == "sell" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Hide()
   elseif tab == "buy" then L1:Set("Import"); L2:Set("Liste: " .. FF.List().name)
   elseif tab == "craft" then L1:Set(PROF[prof] or prof or "Alle Berufe"); L2:Hide()
-  elseif tab == "chart" then L1:Set(trend == 0 and "Alle Prognosen" or trend < 0 and "Nur fallende" or "Nur steigende"); L2:Hide()
+  elseif tab == "chart" then L1:Set(trend == 0 and "Alle Prognosen" or trend < 0 and "Nur fallende" or "Nur steigende"); L2:Set((SORT[db.sort] or SORT[1])[1])
   elseif tab == "book" then L1:Set(db.days == 0 and "Alles" or "Letzte " .. db.days .. " Tage"); L2:Hide()
   else L1:Hide(); L2:Hide() end
   foot:SetText(#data == 0 and (q ~= "" and "Nichts gefunden. Namen laden beim ersten Suchen kurz nach." or EMPTY[tab]) or #data > ROWS and (offset + 1) .. " bis " .. math.min(#data, offset + ROWS) .. " von " .. #data .. ", weiter mit dem Mausrad" or "")
   -- Auswahl behalten oder auf die erste Zeile setzen
   if sel then
     local found
-    for i, d in ipairs(data) do if d.key == sel.key then found = d; if d ~= sel then d.itemKey = sel.itemKey; sel = d end sel.pos = i break end end
+    for i, d in ipairs(data) do if d.key == sel.key then found = d; if d ~= sel then d.itemKey, d.own = sel.itemKey, sel.own; sel = d end sel.pos = i break end end
     if not found and not stage then sel, live = nil, nil end
   end
   if not sel and first then for i, d in ipairs(data) do if not d.head then FF.Select(d, i) return end end end
@@ -686,11 +716,12 @@ iOk:SetPoint("BOTTOMLEFT", 20, 18); iNo:SetPoint("BOTTOMRIGHT", -20, 18); iOk.la
 blocker:SetScript("OnHide", function() import:Hide(); pop:Hide() end); blocker:SetScript("OnShow", function() pop:SetShown(not import:IsShown()) end)
 
 -- ---------- Knöpfe oben rechts ----------
+local ownQuery
 local function startScan(quiet)
   if not atAH then if not quiet then say("Öffne zuerst das Auktionshaus.") end return end
   if scan then return end
   scan = { key = db.set .. "-" .. (atNeutral and "neutral" or faction), p = {}, n = 0 }
-  send(function() AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }) end)
+  send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
   refresh()
 end
 L1:SetScript("OnClick", function()
@@ -721,6 +752,9 @@ L2:SetScript("OnClick", function()
     t[#t + 1] = { "Sonstiges" }
     t[#t + 1] = { db.risk and "Riskante: sichtbar" or "Riskante: ausgeblendet", function() db.risk = not db.risk; again() end, db.risk }
     t[#t + 1] = { db.autoscan and "Automatisch scannen: an" or "Automatisch scannen: aus", function() db.autoscan = not db.autoscan end, db.autoscan }
+  elseif tab == "chart" then
+    t[1] = { "Sortieren nach" }
+    for i, s in ipairs(SORT) do t[#t + 1] = { s[1], function() db.sort = i; again() end, (db.sort or 1) == i } end
   else
     for i, l in ipairs(db.lists) do t[#t + 1] = { l.name, function() db.cur = i; again() end, db.cur == i } end
     t[#t + 1] = { "Liste bearbeiten" }
@@ -729,6 +763,13 @@ L2:SetScript("OnClick", function()
   end
   menu(L2, t)
 end)
+
+-- Klick auf die Spaltenköpfe sortiert, ein zweiter Klick dreht um
+for i, e in ipairs({ { 300, 4, 5 }, { 400, 2, 3 } }) do
+  local b = CreateFrame("Button", nil, head); b:SetSize(95, 34); b:SetPoint("LEFT", e[1], 0)
+  b:SetScript("OnClick", function() if tab ~= "chart" then return end cancelQuote(); db.sort = db.sort == e[2] and e[3] or e[2]; sel = nil; offset = 0; refresh(true) end)
+  FF["head" .. i] = b
+end
 
 -- ---------- Scan: günstigster Preis jedes Items im offenen Auktionshaus ----------
 local function scanStep(results)
@@ -751,6 +792,9 @@ local function scanStep(results)
   else scan.more = true end
 end
 local function scanStop() if scan then scan = nil; refresh() end end
+-- Sucht der Spieler selbst, gehören die Ergebnisse nicht mehr zum Scan
+local function foreign() if scan and not ownQuery then scanStop(); say("Scan beendet, weil du selbst suchst. Mit „AH scannen“ startest du ihn neu.") end end
+hooksecurefunc(AH, "SendBrowseQuery", foreign); hooksecurefunc(AH, "SearchForFavorites", foreign)
 
 -- ---------- Post ----------
 local mailOpen, mailBtn, taking, tries, lastMail
@@ -813,12 +857,46 @@ local function detect()
   local pvp, rp = rule("PvPRuleset"), rule("RPRuleset")
   return rp and (pvp and "E" or "D") or (pvp and "A" or "B")
 end
+-- Reiter im Auktionshaus: legt das Fenster genau über das von Blizzard
+local function lookSelected()
+  if not embedded then PanelTemplates_DeselectTab(ahTab); PanelTemplates_UpdateTabs(AuctionHouseFrame) return end
+  for _, k in ipairs({ "BuyTab", "SellTab", "AuctionsTab" }) do if AuctionHouseFrame[k] then PanelTemplates_DeselectTab(AuctionHouseFrame[k]) end end
+  PanelTemplates_SelectTab(ahTab)
+end
+local function embed()
+  if f:IsShown() then f:Hide() end
+  embedded = true; f:Show(); lookSelected()
+end
+local function addTab()
+  local a = AuctionHouseFrame
+  if ahTab or not a or not a.AuctionsTab then return ahTab ~= nil end
+  local holder = CreateFrame("Frame", nil, a); holder:SetAllPoints()
+  local b = CreateFrame("Button", nil, holder, "AuctionHouseFrameTabTemplate"); ahTab = b
+  b:SetText("Market Goblin"); b:SetPoint("LEFT", a.AuctionsTab, "RIGHT", -15, 0)
+  b:Hide(); b:Show(); PanelTemplates_DeselectTab(b)
+  b:SetScript("OnClick", embed)
+  for _, k in ipairs({ "BuyTab", "SellTab", "AuctionsTab" }) do if a[k] then a[k]:HookScript("OnClick", function() if embedded then f:Hide() end end) end end
+  -- Rechtsklick auf Ware in der Tasche öffnet Blizzards Verkaufsseite
+  hooksecurefunc(a, "SetDisplayMode", function(_, mode)
+    if not embedded then return end
+    local m = AuctionHouseFrameDisplayMode
+    if m and (mode == m.ItemSell or mode == m.CommoditiesSell) then f:Hide() else lookSelected() end
+  end)
+  return true
+end
 f:SetScript("OnShow", function()
+  if embedded then
+    local a = AuctionHouseFrame
+    local s = a:GetEffectiveScale() / UIParent:GetEffectiveScale() * (a:GetHeight() + 8) / 600
+    f:SetScale(s); f:ClearAllPoints(); f:SetPoint("TOPLEFT", a, "TOPLEFT", -6 / s, 8 / s)
+    refresh(true) return
+  end
   f:SetScale(math.min(1, UIParent:GetWidth() / 1060, UIParent:GetHeight() / 640))
-  if db.pos then f:ClearAllPoints(); f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4]) end
+  f:ClearAllPoints()
+  if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4]) else f:SetPoint("CENTER", 0, 0) end
   refresh(true)
 end)
-f:SetScript("OnHide", function() cancelQuote(); sel, live = nil, nil; blocker:Hide() end)
+f:SetScript("OnHide", function() cancelQuote(); sel, live = nil, nil; blocker:Hide(); if embedded and not f:IsShown() then embedded = false; lookSelected() end end)
 
 local E = {}
 function E.PLAYER_LOGIN()
@@ -833,7 +911,15 @@ end
 function E.CALENDAR_UPDATE_EVENT_LIST() E.CALENDAR_UPDATE_EVENT_LIST = function() end; C_Timer.After(1, function() FF.ReadCalendar(); refresh() end) end
 function E.AUCTION_HOUSE_SHOW()
   atAH = true; local g = UnitFactionGroup("npc"); atNeutral = g ~= "Alliance" and g ~= "Horde"
-  if f:IsShown() then refresh(true) else f:Show() end
+  -- Blizzards Fenster wird erst beim ersten Öffnen geladen, deshalb kurz warten
+  local open, tries = f:IsShown(), 0
+  local function try()
+    if not atAH then return end
+    if addTab() then if open then embed() end return end
+    tries = tries + 1
+    if tries < 20 then C_Timer.After(0.1, try) elseif not f:IsShown() then f:Show() end
+  end
+  C_Timer.After(0, try)
   FF.QueryOwned()
   if db.autoscan then
     local s = db.scans[db.set .. "-" .. (atNeutral and "neutral" or faction)]
@@ -899,14 +985,29 @@ end
 for n in pairs(E) do f:RegisterEvent(n) end
 f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e](...) end end)
 
-TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, d)
-  local x = d and d.id and FF.items[d.id]
-  if not x or tip ~= GameTooltip then return end
-  tip:AddDoubleLine("Marktwert", M(x.mkt), 0.94, 0.77, 0.33, 1, 1, 1)
-  local w, c = word(x)
-  tip:AddDoubleLine(x.sold .. " Verkäufe pro Tag", w, 0.94, 0.77, 0.33, c[1], c[2], c[3])
+-- Alle Daten an jedem Item, auch fern vom Auktionshaus: Taschen, Bank, Beute, Berufe, Links im Chat
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, d)
+  local id = d and d.id
+  local x = id and db and FF.items and FF.items[id]
+  if not x or tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
+  local function row(l, v, c) c = c or WHITE; tt:AddDoubleLine(l, v, SOFT[1], SOFT[2], SOFT[3], c[1], c[2], c[3]) end
+  tt:AddLine(" ")
+  tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
+  row("Marktwert", M(x.mkt)); row("Günstigstes Angebot", M(x.minp))
+  local fl = FF.Flip(id, 1)
+  if fl then
+    row("Kaufen bis", M(fl.max)); row("Verkaufen für", M(fl.target))
+    row(fl.risky and "Flip-Gewinn (riskant)" or "Flip-Gewinn", fl.profit > 0 and M(fl.profit) or "lohnt nicht", fl.risky and RED or fl.profit > 0 and GOLD or GREY)
+  end
+  row("Verkäufe pro Tag", tostring(x.sold))
+  local w, c = word(x); row("Prognose", w, c)
+  if x.dir > 0 then row("In 3 Tagen etwa", M(x.lo) .. " bis " .. M(x.hi), c) end
+  local paid = FF.Paid(id); if paid then row("Du hast bezahlt", M(paid)) end
+  local r = FF.BestRecipe(id); if r then row("Material zum Herstellen", M(FF.Craft(r) / r.qty)) end
+  local nt, nb = FF.Note(id); if nt then tt:AddLine(nt .. ": " .. nb, PEACH[1], PEACH[2], PEACH[3], true) end
 end)
 
-SLASH_FLIPFINDER1 = "/flip"
-SLASH_FLIPFINDER2 = "/auktion"
-SlashCmdList.FLIPFINDER = function() f:SetShown(not f:IsShown()) end
+SLASH_FLIPFINDER1 = "/goblin"
+SLASH_FLIPFINDER2 = "/flip"
+SLASH_FLIPFINDER3 = "/auktion"
+SlashCmdList.FLIPFINDER = function() if f:IsShown() then f:Hide() elseif atAH and ahTab then embed() else f:Show() end end

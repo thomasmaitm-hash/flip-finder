@@ -1,4 +1,4 @@
-# Neuigkeiten und Feiertage für den Auktionshaus-Helfer. Eine Zeile pro Eintrag, Felder mit | getrennt.
+# Neuigkeiten und Feiertage für den Market Goblin. Eine Zeile pro Eintrag, Felder mit | getrennt.
 # N|von|bis|Text|Item-IDs      Meldung (Patchnotes, Ankündigung), sichtbar von bis einschließlich
 # E|Namen im Spielkalender (deutsch,englisch)|Text|Item-IDs      Hinweis zu einem Feiertag
 E|Winterhauch,Winter Veil|Eier und Schneebälle waren 2026 in den Tagen vor dem Start teuer und brachen gleich danach ein. Vorher verkaufen, danach nicht einlagern.|6889,17202,17194

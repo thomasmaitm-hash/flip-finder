@@ -1,4 +1,4 @@
--- Auktionshaus-Helfer für WoW: Forever, Rechenteil. Preise: Data by Umbral Market (umbralmarket.com/forever)
+-- Market Goblin für WoW: Forever, Rechenteil. Preise: Data by Umbral Market (umbralmarket.com/forever)
 local D = FlipFinderData
 local FF = { CUT = 0.05, items = {}, neutral = {}, history = {}, low = {} }
 FlipFinder = FF
