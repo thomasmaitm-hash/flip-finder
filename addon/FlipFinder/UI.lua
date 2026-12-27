@@ -1147,10 +1147,9 @@ for n in pairs(E) do f:RegisterEvent(n) end
 f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e](...) end end)
 
 -- Alle Daten an jedem Item, auch fern vom Auktionshaus: Taschen, Bank, Beute, Berufe, Links im Chat
-TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, d)
-  local id = d and d.id
+local function addInfo(tt, id)
   local x = id and db and FF.items and FF.items[id]
-  if not x or tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
+  if not x then return false end
   local function row(l, v, c) c = c or WHITE; tt:AddDoubleLine(l, v, SOFT[1], SOFT[2], SOFT[3], c[1], c[2], c[3]) end
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
@@ -1166,7 +1165,32 @@ TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, 
   local paid = FF.Paid(id); if paid then row("Du hast bezahlt", M(paid)) end
   local r = FF.BestRecipe(id); if r then row("Material zum Herstellen", M(FF.Craft(r) / r.qty)) end
   local nt, nb = FF.Note(id); if nt then tt:AddLine(nt .. ": " .. nb, PEACH[1], PEACH[2], PEACH[3], true) end
+  return true
+end
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, d)
+  if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
+  local id = d and d.id
+  if issecretvalue and issecretvalue(id) then return end
+  addInfo(tt, id)
 end)
+-- Lootfenster und Würfelfenster: Fehlen die Zeilen dort, kommen sie über den Link des Items dazu
+local function hasInfo(tt)
+  for i = 1, tt:NumLines() do
+    local l = _G["GameTooltipTextLeft" .. i]
+    local s = l and l:GetText()
+    if s and not (issecretvalue and issecretvalue(s)) and s == "Market Goblin" then return true end
+  end
+  return false
+end
+local function fromLink(getLink)
+  return function(tt, slot)
+    local link = slot and getLink(slot)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if id and not hasInfo(tt) and addInfo(tt, id) then tt:Show() end
+  end
+end
+if GameTooltip.SetLootItem then hooksecurefunc(GameTooltip, "SetLootItem", fromLink(GetLootSlotLink)) end
+if GameTooltip.SetLootRollItem then hooksecurefunc(GameTooltip, "SetLootRollItem", fromLink(GetLootRollItemLink)) end
 
 SLASH_FLIPFINDER1 = "/goblin"
 SLASH_FLIPFINDER2 = "/flip"
