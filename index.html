@@ -1,0 +1,50 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>WoW Forever Flip-Finder</title>
+<meta name="claude:search" content="Auktionshaus-Werkzeug für World of Warcraft: Forever. Zeigt lohnende Flips, rechnet Einkaufslisten für Tränke in Materialien um, empfiehlt Verkaufspreise, vergleicht Herstellkosten aller Rezepte und zeichnet den Preisverlauf. Dunkelgrüne Oberfläche mit Goldpreisen.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Alegreya:wght@700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#12291f;--top:#7c2430;--ink:#f5efdc;--dim:#b9c7b6;--line:#2f4c3d;--gold:#f3cd62;--field:#0b1c15}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 'Alegreya Sans',sans-serif}
+header{background:var(--top)}header>div,main{max-width:1240px;margin:auto;padding:24px max(16px,4vw)}
+h1{font:700 clamp(32px,5vw,48px)/1.05 Alegreya,serif;margin:0 0 8px}h2{font:700 26px/1.1 Alegreya,serif}p{margin:0;max-width:70ch}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:20px}
+label{display:grid;gap:4px;color:var(--dim);font-size:15px}
+input,select,textarea,button{font:inherit;font-size:16px;min-height:44px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:8px 12px;border-radius:4px;width:100%}
+button{background:var(--gold);color:#241a04;font-weight:700;width:auto;cursor:pointer}:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{text-align:right;color:var(--dim);font-weight:500}td{text-align:right;border-top:1px solid var(--line);padding:11px 8px}th{padding:8px}
+td:first-child,th:first-child{text-align:left}a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--dim)}td b{color:var(--gold);font-size:19px}small{display:block;color:#ffb3a3;font-size:14px}
+#note{margin:0 0 18px;color:#ffb3a3}#note:empty{display:none}#sum{margin:0 0 12px;color:var(--dim)}#empty{padding:28px 0}h2{margin:36px 0 8px}main>p+p{margin-top:8px}
+@media(max-width:600px){thead{display:none}tr{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding:10px 0}td{border:0;padding:3px 0;text-align:left}td:first-child{grid-column:1/-1;font-weight:700}td::before{content:attr(data-l) " ";color:var(--dim);font-size:14px}}
+nav{display:flex;overflow-x:auto;gap:4px;max-width:1240px;margin:auto;padding:0 max(12px,calc(4vw - 12px))}nav a{flex:none;padding:12px;min-height:48px;text-decoration:none;font-weight:700;border-bottom:4px solid transparent}nav a[aria-current]{border-color:var(--gold)}
+header form{margin:14px 0 0;max-width:460px;grid-template-columns:1fr 1fr}header label{color:var(--ink)}
+section[hidden]{display:none}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:16px}.row label{flex:1 1 170px}.row label.n{flex:0 1 100px}
+.link{background:none;border:0;padding:0;color:inherit;text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px;font-weight:inherit;font-size:inherit;text-align:left;min-height:28px}
+.sec{background:none;color:var(--ink);border-color:var(--dim)}td input,td select{width:auto;max-width:130px}td input[type=number]{width:84px}input[type=checkbox]{width:24px;min-height:24px;accent-color:var(--gold)}
+tr.done td{opacity:.5;text-decoration:line-through}.big{font:700 34px/1.1 Alegreya,serif;color:var(--gold)}.stats{display:flex;flex-wrap:wrap;gap:12px 36px;margin:12px 0}.stats span{display:block;color:var(--dim);font-size:15px}.stats strong{font-size:21px;font-variant-numeric:tabular-nums}
+section h2{margin:8px 0}h3{font:700 20px/1.2 Alegreya,serif;margin:26px 0 6px}.hint{color:var(--dim);margin-bottom:16px}.chart{position:relative}svg{display:block;width:100%}svg text{fill:var(--dim);font-size:14px}#tip{position:absolute;top:0;background:var(--field);border:1px solid var(--line);padding:8px 12px;pointer-events:none;font-size:15px;border-radius:4px;white-space:nowrap}
+body{font-variant-numeric:lining-nums}table{font-variant-numeric:lining-nums tabular-nums}@media(min-width:601px){td:not(:first-child){white-space:nowrap}}@media(max-width:600px){td input,td select{display:block}}
+</style></head><body>
+<header><div><h1>Flip-Finder</h1><p>Handeln im Auktionshaus von WoW Forever. <span id="src"></span></p>
+<form id="top"><label>Server (EU)<select id="set"><option value="B">PvE</option><option value="A">PvP</option><option value="D">Rollenspiel</option><option value="E">Rollenspiel PvP</option></select></label><label>Fraktion<select id="fac"><option value="alliance">Allianz</option><option value="horde">Horde</option></select></label></form></div>
+<nav aria-label="Bereiche"><a href="#flips">Flips</a><a href="#einkaufen">Einkaufen</a><a href="#verkaufen">Verkaufen</a><a href="#herstellen">Herstellen</a><a href="#verlauf">Kursverlauf</a></nav></header>
+<main><datalist id="names"></datalist><p id="note" aria-live="polite"></p><p id="wait" aria-live="polite">Preise werden geladen …</p>
+<section id="s-flips" hidden><form id="f">
+<label>Handelsweg<select id="way"><option value="same">Nur Fraktions-AH</option><option value="in">Blackwater → Fraktion</option><option value="out">Fraktion → Blackwater</option></select></label>
+<label>Verkaufspreis<select id="mode"><option value="normal">Normal (Median)</option><option value="safe">Vorsichtig</option></select></label>
+<label>Riskante Items<select id="risk"><option value="hide">ausblenden</option><option value="show">anzeigen</option></select></label>
+<label>Budget pro Stück<input id="budget" placeholder="z. B. 5g"></label><label>Mindestgewinn<input id="minp" value="5s"></label>
+<label>Mindestrendite in %<input id="roi" type="number" value="15" min="0"></label><label>Verkäufe pro Tag ab<input id="sold" type="number" value="1" min="0" step="0.5"></label>
+<label>Item suchen<input id="q" type="search"></label><label>Sortieren nach<select id="sort"><option value="day">Gewinn pro Tag</option><option value="profit">Gewinn pro Stück</option><option value="roi">Rendite</option><option value="sold">Verkäufe pro Tag</option></select></label></form>
+<p id="sum" aria-live="polite"></p><div id="flips"></div>
+<h3>So wird gerechnet</h3><p>Gewinn ist Verkaufspreis minus AH-Gebühr (5 % im Fraktions-AH, 15 % bei Blackwater), 1 Kupfer Einstellgebühr und Kaufpreis. Der Verkaufspreis liegt nie über dem, was Käufer in der Region laut TSM im Schnitt zahlen.</p>
+<p>Der Kaufpreis gilt für das günstigste Angebot, oft ist das nur ein Stück. „Höchstens zahlen“ ist die Grenze für deine Mindestrendite. Gewinn pro Tag rechnet mit höchstens fünf Verkäufen.</p></section>
+<section id="s-einkaufen" hidden><div class="row"><label>Einkaufsliste<select id="list"></select></label><label>Fertige Liste laden<select id="preset"></select></label><button class="sec" id="lnew" type="button">Neue Liste</button><button class="sec" id="ldel" type="button">Liste löschen</button></div>
+<div class="row"><label>Name der Liste<input id="lname" maxlength="40"></label><label>Item<input id="bitem" list="names" autocomplete="off"></label><label class="n">Anzahl<input id="bn" type="number" value="1" min="1"></label><button id="badd" type="button">Hinzufügen</button></div><p id="bmsg" aria-live="polite"></p>
+<div id="entries"></div><h3>Das musst du kaufen</h3><div id="mats"></div>
+<div class="row" style="margin-top:16px"><button id="copy" type="button">Fürs Addon kopieren</button><label>Code<input id="code" readonly></label></div><p id="cmsg" class="hint" aria-live="polite">Im Spiel /flip eingeben, „Import“ wählen und den Code einfügen.</p></section>
+<section id="s-verkaufen" hidden><p class="hint">Trage ein, was du verkaufen willst. Mit deinem Einkaufspreis siehst du auch den Gewinn.</p>
+<div class="row"><label>Item<input id="sitem" list="names" autocomplete="off"></label><label class="n">Anzahl<input id="sn" type="number" value="1" min="1"></label><label>Bezahlt pro Stück<input id="spaid" placeholder="z. B. 1g 20s"></label><button id="sadd" type="button">Hinzufügen</button></div><p id="smsg" aria-live="polite"></p><div id="stock"></div></section>
+<section id="s-herstellen" hidden><form id="c"><label>Beruf<select id="prof"></select></label><label>Rezept suchen<input id="cq" type="search"></label><label>Zeigen<select id="cshow"><option value="all">alle Rezepte</option><option value="win">nur mit Gewinn</option></select></label><label>Sortieren nach<select id="csort"><option value="day">Gewinn pro Tag</option><option value="profit">Gewinn</option><option value="skill">Fertigkeit</option><option value="name">Name</option></select></label></form><p id="csum" class="hint" aria-live="polite"></p><div id="crafts"></div><p style="margin-top:14px"><button class="sec" id="more" type="button">Mehr anzeigen</button></p></section>
+<section id="s-verlauf" hidden><div class="row"><label>Item<input id="hitem" list="names" autocomplete="off"></label><label class="n" style="flex-basis:150px">Zeitraum<select id="range"><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="90">alles</option></select></label><button class="sec" id="hbuy" type="button">Auf die Einkaufsliste</button></div><p id="hmsg" aria-live="polite"></p><div id="chart"></div></section>
+<p style="margin-top:36px"><a href="https://umbralmarket.com/forever">Data by Umbral Market</a></p></main>
+<script src="flip.js"></script><script src="lists.js"></script><script src="app.js"></script></body></html>

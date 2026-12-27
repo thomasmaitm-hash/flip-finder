@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Flip-Finder
+## Notes: Flips, Einkaufslisten, Verkaufspreise, Rezepte und Kursverlauf. Data by Umbral Market (umbralmarket.com/forever)
+## Version: 2.0.0
+## SavedVariables: FlipFinderDB
+Data.lua
+Core.lua
+UI.lua

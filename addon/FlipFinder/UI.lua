@@ -1,0 +1,911 @@
+-- Flip-Finder, Oberfläche. Kaufen, Einstellen und Abbrechen passieren nur nach einem Klick des Spielers.
+local FF, D = FlipFinder, FlipFinderData
+local M, AH = FF.Money, C_AuctionHouse
+local ROWS, ROWH = 11, 42
+local SETS = { "B", "A", "D", "E" }
+local SETNAME = { B = "PvE", A = "PvP", D = "Rollenspiel", E = "Rollenspiel PvP" }
+local PROF = { alchemy = "Alchemie", blacksmithing = "Schmiedekunst", cooking = "Kochkunst", enchanting = "Verzauberkunst", engineering = "Ingenieurskunst", ["first-aid"] = "Erste Hilfe", fishing = "Angeln", herbalism = "Kräuterkunde", leatherworking = "Lederverarbeitung", mining = "Bergbau", skinning = "Kürschnerei", tailoring = "Schneiderei" }
+local DURATION = { "2 Std.", "8 Std.", "24 Std." }
+local WAY = { "Eigenes Auktionshaus", "Von Blackwater hierher", "Von hier nach Blackwater" }
+local BUDGET = { 0, 10000, 50000, 200000, 1000000 }
+local GOLD, RED, GREEN, PEACH = { 0.94, 0.77, 0.33 }, { 1, 0.61, 0.54 }, { 0.51, 0.79, 0.51 }, { 1, 0.75, 0.6 }
+local WHITE, SOFT, GREY = { 0.93, 0.93, 0.93 }, { 0.65, 0.66, 0.68 }, { 0.53, 0.54, 0.57 }
+local db, faction, atAH, atNeutral
+local tab, offset, data, sel, live, stage = "flips", 0, {}, nil, nil, nil
+local done, skipped, owned, prof = {}, {}, {}, nil
+local trend = 0
+local refresh, render, detail, nextRow
+local function say(t) print("|cfff0c454Flip-Finder:|r " .. t) end
+
+-- ---------- Bausteine ----------
+local function fill(p, c, a, layer) local t = p:CreateTexture(nil, layer or "BACKGROUND"); t:SetColorTexture(c[1], c[2], c[3], a or 1); return t end
+local function text(p, size, c, align)
+  local s = p:CreateFontString(nil, "OVERLAY"); s:SetFont(STANDARD_TEXT_FONT, size, ""); s:SetTextColor(c[1], c[2], c[3]); s:SetJustifyH(align or "LEFT"); s:SetWordWrap(false)
+  return s
+end
+local function color(s, c) s:SetTextColor(c[1], c[2], c[3]) end
+local function flat(p, w, h, size, bg, fg, fn)
+  local b = CreateFrame("Button", nil, p); b:SetSize(w, h)
+  b.bg = fill(b, bg); b.bg:SetAllPoints(); b.colors = { bg, fg }
+  b.label = text(b, size, fg, "CENTER"); b.label:SetPoint("CENTER", 0, 0)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetColorTexture(1, 1, 1, 0.08); hl:SetAllPoints()
+  b:SetScript("OnClick", fn)
+  return b
+end
+local function link(p, fn) -- Textknopf ohne Rahmen
+  local b = CreateFrame("Button", nil, p); b:SetSize(80, 28)
+  b.label = text(b, 14, { 0.8, 0.81, 0.83 }, "RIGHT"); b.label:SetPoint("RIGHT", 0, 0)
+  b:SetScript("OnEnter", function() color(b.label, WHITE) end); b:SetScript("OnLeave", function() color(b.label, { 0.8, 0.81, 0.83 }) end)
+  b:SetScript("OnClick", fn)
+  function b:Set(t) self.label:SetText(t); self:SetWidth(math.max(20, self.label:GetStringWidth() + 4)) end
+  return b
+end
+local function input(p, w, h)
+  local e = CreateFrame("EditBox", nil, p); e:SetSize(w, h); e:SetAutoFocus(false); e:SetFont(STANDARD_TEXT_FONT, 13, ""); e:SetTextColor(0.93, 0.93, 0.93); e:SetTextInsets(10, 6, 0, 0)
+  local t = fill(e, { 0.055, 0.063, 0.075 }); t:SetAllPoints()
+  e:SetScript("OnEscapePressed", e.ClearFocus); e:SetScript("OnEnterPressed", e.ClearFocus)
+  return e
+end
+
+-- ---------- Fenster ----------
+local f = CreateFrame("Frame", "FlipFinderFrame", UIParent)
+f:SetSize(1020, 600); f:SetPoint("CENTER", 0, 0); f:SetFrameStrata("HIGH"); f:SetToplevel(true); f:Hide()
+f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton"); f:SetClampedToScreen(true)
+f:SetScript("OnDragStart", f.StartMoving)
+f:SetScript("OnDragStop", function() f:StopMovingOrSizing(); local p, _, r, x, y = f:GetPoint(1); db.pos = { p, r, x, y } end)
+tinsert(UISpecialFrames, "FlipFinderFrame")
+fill(f, { 0, 0, 0 }):SetAllPoints()
+local function area(x, w, c) local a = CreateFrame("Frame", nil, f); a:SetPoint("TOPLEFT", x, -1); a:SetSize(w, 598); fill(a, c, 1, "BORDER"):SetAllPoints(); return a end
+local side, mid, info = area(1, 149, { 0.055, 0.063, 0.075 }), area(150, 540, { 0.082, 0.09, 0.106 }), area(690, 329, { 0.106, 0.118, 0.137 })
+local brand = text(side, 17, WHITE); brand:SetPoint("TOPLEFT", 20, -22); brand:SetText("Flip-Finder")
+
+local TABS = { { "flips", "Flips" }, { "buy", "Einkaufen" }, { "sell", "Verkaufen" }, { "craft", "Herstellen" }, { "chart", "Kursverlauf" }, { "book", "Buchhaltung" }, { "news", "Neuigkeiten" } }
+local tabs, menu = {}, nil
+local function cancelQuote() if stage and stage.quote and atAH then AH.CancelCommoditiesPurchase() end stage = nil end
+for i, t in ipairs(TABS) do
+  local b = CreateFrame("Button", nil, side); b:SetSize(149, 41); b:SetPoint("TOPLEFT", 0, -60 - (i - 1) * 41)
+  b.bg = fill(b, { 0.082, 0.09, 0.106 }, 1, "ARTWORK"); b.bg:SetAllPoints()
+  b.label = text(b, 14, SOFT); b.label:SetPoint("LEFT", 20, 0); b.label:SetText(t[2])
+  b:SetScript("OnClick", function() cancelQuote(); tab, offset, sel, live = t[1], 0, nil, nil; if tab == "sell" then FF.QueryOwned() end refresh(true) end)
+  tabs[t[1]] = b
+end
+local server = CreateFrame("Button", nil, side); server:SetSize(140, 18); server:SetPoint("BOTTOMLEFT", 20, 40)
+server.label = text(server, 13, GREY); server.label:SetPoint("LEFT", 0, 0)
+local stand = text(side, 13, GREY); stand:SetPoint("BOTTOMLEFT", 20, 24)
+local credit = text(side, 9, { 0.4, 0.41, 0.44 }); credit:SetPoint("BOTTOMLEFT", 20, 8); credit:SetText("Data by Umbral Market")
+local close = link(info, function() f:Hide() end); close:SetPoint("TOPRIGHT", -8, -4); close:Set("x")
+
+local search = input(mid, 210, 35); search:SetPoint("TOPLEFT", 20, -18)
+local ph = text(search, 13, GREY); ph:SetPoint("LEFT", 10, 0); ph:SetText("Item suchen")
+local L1, L2 = link(mid), link(mid)
+L1:SetPoint("TOPRIGHT", -20, -21); L2:SetPoint("RIGHT", L1, "LEFT", -18, 0)
+local head = CreateFrame("Frame", nil, mid); head:SetPoint("TOPLEFT", 20, -66); head:SetSize(500, 34)
+local function columns(p, size)
+  p.c1 = text(p, size, WHITE, "RIGHT"); p.c1:SetPoint("RIGHT", p, "LEFT", 390, 0)
+  p.c2 = text(p, size, WHITE, "RIGHT"); p.c2:SetPoint("RIGHT", p, "LEFT", 490, 0)
+end
+columns(head, 12); head.t = text(head, 12, GREY); head.t:SetPoint("LEFT", 10, 0); color(head.c1, GREY); color(head.c2, GREY)
+local hr = fill(head, { 0.17, 0.18, 0.2 }, 1, "ARTWORK"); hr:SetPoint("BOTTOMLEFT", 0, 0); hr:SetSize(500, 1)
+local foot = text(mid, 12, GREY); foot:SetPoint("BOTTOMLEFT", 30, 14); foot:SetWidth(480)
+
+local names = {}
+local function itemName(id)
+  if not id then return nil end
+  local n = names[id] or C_Item.GetItemNameByID(id)
+  if n then names[id] = n elseif names[id] == nil then names[id] = false; C_Item.RequestLoadItemDataByID(id) end
+  return n or nil
+end
+local function quality(id)
+  local q = id and C_Item.GetItemQualityByID(id)
+  local c = q and q ~= 1 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+  return c and { c.r, c.g, c.b } or WHITE
+end
+local function nameOf(d) return d.name or itemName(d.id) or "lädt …" end
+
+local rows = {}
+for i = 1, ROWS do
+  local r = CreateFrame("Button", nil, mid); r:SetSize(500, ROWH); r:SetPoint("TOPLEFT", 20, -100 - (i - 1) * ROWH)
+  r.sel = fill(r, { 0.15, 0.17, 0.195 }); r.sel:SetAllPoints()
+  local hl = r:CreateTexture(nil, "HIGHLIGHT"); hl:SetColorTexture(1, 1, 1, 0.04); hl:SetAllPoints()
+  r.line = fill(r, { 0.17, 0.18, 0.2 }, 1, "ARTWORK"); r.line:SetPoint("BOTTOMLEFT", 0, 0); r.line:SetSize(500, 1)
+  r.edge = fill(r, WHITE, 1, "BORDER"); r.edge:SetPoint("LEFT", 10, 0); r.edge:SetSize(28, 28)
+  r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(26, 26); r.icon:SetPoint("LEFT", 11, 0); r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  r.name = text(r, 14, WHITE); r.sub = text(r, 12, GREY)
+  columns(r, 14)
+  r:SetScript("OnClick", function() if r.d and not r.d.head then FF.Select(r.d, i + offset) end end)
+  r:SetScript("OnEnter", function() if r.d and r.d.id then GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(r.d.id); GameTooltip:Show() end end)
+  r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  rows[i] = r
+end
+mid:EnableMouseWheel(true)
+mid:SetScript("OnMouseWheel", function(_, d) offset = math.max(0, math.min(#data - ROWS, offset - d * 3)); render() end)
+
+render = function()
+  for i, r in ipairs(rows) do
+    local d = data[i + offset]
+    r.d = d; r:SetShown(d ~= nil)
+    if d then
+      local h = d.head ~= nil
+      r.edge:SetShown(not h); r.icon:SetShown(not h); r.sel:SetShown(not h and sel ~= nil and sel.key == d.key)
+      r.name:ClearAllPoints(); r.sub:ClearAllPoints()
+      r.name:SetPoint("LEFT", h and 10 or 48, d.sub and 8 or 0); r.sub:SetPoint("LEFT", 48, -9)
+      r.name:SetWidth(d.wide and 300 or 245); r.sub:SetWidth(d.wide and 300 or 260)
+      r.name:SetText(h and d.head or nameOf(d)); color(r.name, h and GREY or d.id and quality(d.id) or WHITE)
+      r.sub:SetText(d.sub or ""); color(r.sub, d.subc or GREY)
+      r.c1:SetText(d.c1 or ""); r.c2:SetText(d.c2 or ""); color(r.c1, h and GREY or WHITE); color(r.c2, h and GREY or d.cc or GOLD)
+      if not h then r.icon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400); local e = quality(d.id); r.edge:SetColorTexture(e[1], e[2], e[3], 0.8) end
+    end
+  end
+end
+
+-- ---------- Auswahlmenü ----------
+local blocker = CreateFrame("Button", nil, f); blocker:SetAllPoints(); blocker:SetFrameLevel(50); blocker:Hide()
+local pop = CreateFrame("Frame", nil, blocker); fill(pop, { 0.25, 0.27, 0.3 }):SetAllPoints()
+local popIn = fill(pop, { 0.13, 0.145, 0.165 }, 1, "BORDER"); popIn:SetPoint("TOPLEFT", 1, -1); popIn:SetPoint("BOTTOMRIGHT", -1, 1)
+blocker:SetScript("OnClick", function() blocker:Hide() end)
+local opts = {}
+-- entries: { text, funktion, gewählt } oder { überschrift }
+menu = function(anchor, entries)
+  for _, o in ipairs(opts) do o:Hide() end
+  local w = 120
+  for i, e in ipairs(entries) do
+    local o = opts[i]
+    if not o then
+      o = CreateFrame("Button", nil, pop); o:SetHeight(26); o:SetPoint("TOPLEFT", 1, -5 - (i - 1) * 26)
+      o.label = text(o, 13, WHITE); o.label:SetPoint("LEFT", 12, 0)
+      local hl = o:CreateTexture(nil, "HIGHLIGHT"); hl:SetColorTexture(1, 1, 1, 0.07); hl:SetAllPoints(); opts[i] = o
+    end
+    o.label:SetText(e[1]); color(o.label, not e[2] and GREY or e[3] and GOLD or WHITE)
+    o:SetScript("OnClick", e[2] and function() blocker:Hide(); e[2]() end or nil); o:EnableMouse(e[2] ~= nil); o:Show()
+    w = math.max(w, o.label:GetStringWidth() + 26)
+  end
+  for i = 1, #entries do opts[i]:SetWidth(w) end
+  pop:SetSize(w + 2, #entries * 26 + 10); pop:ClearAllPoints()
+  if anchor == server then pop:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 4) else pop:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2) end
+  blocker:Show()
+end
+server:SetScript("OnClick", function()
+  local t = {}
+  for _, s in ipairs(SETS) do t[#t + 1] = { SETNAME[s], function() cancelQuote(); db.set, db.manual = s, true; sel = nil; FF.Load(s .. "-" .. faction); refresh(true) end, db.set == s } end
+  menu(server, t)
+end)
+
+-- ---------- Kurve ----------
+local chart = CreateFrame("Frame", nil, info); chart:SetSize(284, 100); chart:SetPoint("TOPLEFT", 22, -86)
+local capL, capR = text(info, 12, GREY), text(info, 12, GREY, "RIGHT")
+capL:SetPoint("TOPLEFT", chart, "BOTTOMLEFT", 0, -6); capR:SetPoint("TOPRIGHT", chart, "BOTTOMRIGHT", 0, -6)
+local lines, bands, bars, barText = {}, {}, {}, {}
+local function clearChart() for _, t in ipairs({ lines, bands, bars, barText }) do for _, x in ipairs(t) do x:Hide() end end capL:SetText(""); capR:SetText("") end
+-- eine Linie; fan = { tief, hoch } ergibt einen Fächer für die nächsten 3 Tage
+local function drawLine(v, H, fan)
+  clearChart(); chart:SetHeight(H)
+  local hi, lo, first, last, n = 0, math.huge, nil, nil, 0
+  for _, p in ipairs(v) do if p > 0 then hi, lo, n = math.max(hi, p), math.min(lo, p), n + 1; first = first or p; last = p end end
+  if n < 2 then capL:SetText("Kein Verlauf vorhanden") return false end
+  if fan then hi, lo = math.max(hi, fan[2]), math.min(lo, fan[1]) end
+  local W, k = fan and 258 or 284, 0
+  local function Y(p) return hi > lo and 2 + (p - lo) / (hi - lo) * (H - 4) or H / 2 end
+  local px, py
+  for i, p in ipairs(v) do
+    if p > 0 then
+      local x, y = (i - 1) / (#v - 1) * W, Y(p)
+      if px then
+        k = k + 1
+        local l = lines[k] or chart:CreateLine(nil, "ARTWORK"); lines[k] = l
+        l:SetThickness(2); l:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1); l:SetStartPoint("BOTTOMLEFT", chart, px, py); l:SetEndPoint("BOTTOMLEFT", chart, x, y); l:Show()
+      end
+      px, py = x, y
+    end
+  end
+  if fan then
+    for i = 1, 13 do
+      local b = bands[i] or fill(chart, WHITE, 1, "BORDER"); bands[i] = b
+      local s = i / 13; local a, z = Y(last + (fan[1] - last) * s), Y(last + (fan[2] - last) * s)
+      b:SetColorTexture(fan[3][1], fan[3][2], fan[3][3], 0.35); b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT", W + (i - 1) * 2, a); b:SetSize(2, math.max(1, z - a)); b:Show()
+    end
+  end
+  return true, (last / first - 1) * 100
+end
+local function drawBars(days, n)
+  clearChart(); chart:SetHeight(120)
+  local top = 1
+  for i = 0, n - 1 do top = math.max(top, math.abs(days[i] or 0)) end
+  local w = 284 / n
+  for i = 1, n do
+    local ago, b = n - i, bars[i] or fill(chart, WHITE, 1, "ARTWORK"); bars[i] = b
+    local v = days[ago] or 0; local c = v < 0 and RED or GOLD
+    b:SetColorTexture(c[1], c[2], c[3], v == 0 and 0.25 or 1); b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT", (i - 1) * w, 0); b:SetSize(w - (n > 10 and 2 or 8), math.max(2, math.abs(v) / top * 118)); b:Show()
+    if n <= 7 then
+      local t = barText[i] or text(chart, 12, GREY, "CENTER"); barText[i] = t
+      t:ClearAllPoints(); t:SetPoint("TOP", chart, "BOTTOMLEFT", (i - 0.5) * w - 4, -6); t:SetText(({ "So", "Mo", "Di", "Mi", "Do", "Fr", "Sa" })[date("*t", GetServerTime() - ago * 86400).wday]); t:Show()
+    end
+  end
+  if n > 7 then capL:SetText("vor " .. n .. " Tagen"); capR:SetText("heute") end
+end
+
+-- ---------- Detailspalte ----------
+local dEdge = fill(info, WHITE, 0.8, "ARTWORK"); dEdge:SetSize(44, 44); dEdge:SetPoint("TOPLEFT", 22, -22)
+local dIcon = info:CreateTexture(nil, "OVERLAY"); dIcon:SetSize(42, 42); dIcon:SetPoint("CENTER", dEdge, "CENTER", 0, 0); dIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+local dName, dSub = text(info, 17, WHITE), text(info, 13, SOFT)
+local big = text(info, 32, GOLD); big:SetPoint("TOPLEFT", 22, -42)
+local kv = {}
+for i = 1, 9 do
+  local r = CreateFrame("Frame", nil, info); r:SetSize(284, 30)
+  r.l = text(r, 13.5, SOFT); r.l:SetPoint("LEFT", 0, 0); r.r = text(r, 13.5, WHITE, "RIGHT"); r.r:SetPoint("RIGHT", 0, 0)
+  local s = fill(r, { 0.19, 0.2, 0.22 }, 1, "ARTWORK"); s:SetPoint("BOTTOMLEFT", 0, 0); s:SetSize(284, 1); kv[i] = r
+end
+local box = CreateFrame("Frame", nil, info); box:SetSize(284, 60); local boxBg = fill(box, { 0.23, 0.13, 0.125 }); boxBg:SetAllPoints()
+local boxT, boxB = text(box, 13, RED), text(box, 12.5, { 0.9, 0.86, 0.85 })
+boxT:SetPoint("TOPLEFT", 12, -9); boxB:SetPoint("TOPLEFT", 12, -26); boxB:SetWidth(260); boxB:SetWordWrap(true)
+local inp = CreateFrame("Frame", nil, info); inp:SetSize(284, 54); inp:SetPoint("BOTTOMLEFT", 22, 122)
+local priceBox, qtyBox = input(inp, 112, 34), input(inp, 64, 34); qtyBox:SetNumeric(true)
+local pL, qL, tL = text(inp, 12, GREY), text(inp, 12, GREY), text(inp, 12, GREY)
+pL:SetText("Preis pro Stück"); qL:SetText("Anzahl"); tL:SetText("Laufzeit")
+pL:SetPoint("TOPLEFT", 0, 0); priceBox:SetPoint("BOTTOMLEFT", 0, 0)
+local durBtn = flat(inp, 92, 34, 13, { 0.055, 0.063, 0.075 }, WHITE, function() db.dur = db.dur % 3 + 1; stage = nil; detail() end); durBtn:SetPoint("BOTTOMRIGHT", 0, 0); tL:SetPoint("TOPLEFT", durBtn, "TOPLEFT", 0, 20)
+local B = {
+  flat(info, 284, 43, 14.5, { 0.94, 0.77, 0.33 }, { 0.09, 0.08, 0.04 }), flat(info, 284, 35, 13.5, { 0.165, 0.18, 0.205 }, { 0.83, 0.84, 0.86 }), flat(info, 284, 35, 13.5, { 0.165, 0.18, 0.205 }, { 0.83, 0.84, 0.86 }) }
+B[1]:SetPoint("BOTTOMLEFT", 22, 65); B[2]:SetPoint("BOTTOMLEFT", 22, 22); B[3]:SetPoint("BOTTOMLEFT", 22, 116)
+local function setButton(i, t, fn, on)
+  local b = B[i]; b:SetShown(t ~= nil)
+  if not t then return end
+  b.label:SetText(t); b:SetScript("OnClick", fn); b:SetEnabled(on ~= false); b.bg:SetAlpha(on ~= false and 1 or 0.35); b.label:SetAlpha(on ~= false and 1 or 0.6)
+end
+local yPos
+local function lineAt(i, l, r, c, lc)
+  local x = kv[i]; x:SetShown(l ~= nil)
+  if l then x:ClearAllPoints(); x:SetPoint("TOPLEFT", 22, yPos); yPos = yPos - 30; x.l:SetText(l); x.r:SetText(r or ""); color(x.r, c or WHITE); color(x.l, lc or SOFT); x.l:SetWidth(r and 170 or 284) end
+end
+local function setLines(t) for i = 1, #kv do local l = t[i] or {}; lineAt(i, l[1], l[2], l[3], l[4]) end end
+local function setBox(titel, body, kind)
+  box:SetShown(titel ~= nil)
+  if not titel then return end
+  local bg, fg = kind == "good" and { 0.12, 0.2, 0.14 } or kind == "info" and { 0.15, 0.17, 0.195 } or { 0.23, 0.13, 0.125 }, kind == "good" and GREEN or kind == "info" and GOLD or RED
+  boxBg:SetColorTexture(bg[1], bg[2], bg[3], 1); boxT:SetText(titel); color(boxT, fg); boxB:SetText(body or "")
+  box:SetHeight(36 + boxB:GetStringHeight()); box:ClearAllPoints(); box:SetPoint("TOPLEFT", 22, yPos - 10)
+end
+local function word(x) local d = x and FF.DIR[x.dir]; if not d then return "keine Prognose", GREY end return d[1], d[2] < 0 and RED or d[2] > 0 and GREEN or GREY end
+local function qty() return math.max(1, tonumber(qtyBox:GetText()) or 1) end
+local function openAH() setButton(1, atAH and "Preis wird geprüft …" or "Nur im Auktionshaus möglich", nil, false) end
+
+local D_ = {}
+detail = function()
+  local d = sel
+  local item = tab ~= "book" and tab ~= "news" and d ~= nil
+  dEdge:SetShown(item or tab == "news" and d ~= nil); dIcon:SetShown(dEdge:IsShown()); big:SetShown(tab == "book"); inp:Hide(); box:Hide()
+  for i = 1, 3 do setButton(i) end
+  for _, r in ipairs(kv) do r:Hide() end
+  dName:ClearAllPoints(); dSub:ClearAllPoints(); dName:SetText(""); dSub:SetText(""); clearChart()
+  if tab == "book" then dSub:SetPoint("TOPLEFT", 22, -22); D_.book() return end
+  dName:SetPoint("TOPLEFT", 78, -25); dSub:SetPoint("TOPLEFT", 78, -47); dName:SetWidth(210); dSub:SetWidth(228)
+  if not d then
+    dSub:ClearAllPoints(); dSub:SetPoint("TOPLEFT", 22, -28); dSub:SetWidth(280)
+    dSub:SetText(#data > 0 and "Wähle links etwas aus." or ""); return
+  end
+  dName:SetText(nameOf(d)); color(dName, quality(d.id))
+  local q = quality(d.id); dEdge:SetColorTexture(q[1], q[2], q[3], 0.8)
+  dIcon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400)
+  if tab == "news" then D_.news(d) return end
+  local x = d.id and FF.items[d.id]
+  dSub:SetText(x and (x.sold .. " Verkäufe pro Tag") or "Keine Verkaufsdaten")
+  local tall = tab == "chart"
+  local height = tall and 170 or tab == "sell" and 60 or 90
+  local dir = x and FF.DIR[x.dir]
+  local ok, ch = drawLine(d.id and FF.History(d.id) or {}, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
+  if ok then
+    capL:SetText(tall and "vor 30 Tagen" or "Marktwert, 30 Tage")
+    capR:SetText(tall and "heute, dann 3 Tage Prognose" or ("%+.0f %%"):format(ch):gsub("%-", "−"))
+  end
+  yPos = -86 - height - 26
+  D_[tab](d, x)
+end
+local function noteBox(d, x, selling)
+  local t, b = FF.Note(d.id)
+  if t then setBox(t, b, "info") return end
+  local dir = x and FF.DIR[x.dir]
+  if not dir or dir[2] == 0 or x.dir == 4 then return end
+  if selling then setBox(dir[2] < 0 and "Besser jetzt verkaufen" or "Warten kann sich lohnen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good")
+  else setBox(dir[2] < 0 and "Warten kann sich lohnen" or "Besser heute kaufen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good") end
+end
+
+local function listButton(i, d) setButton(i, "Auf die Einkaufsliste", function() FF.AddItem(d.id, 1); say((itemName(d.id) or "Das Item") .. " steht auf „" .. FF.List().name .. "“.") end) end
+-- gemeinsamer Kaufknopf; max = höchster sinnvoller Stückpreis oder nil
+local function buyButton(d, max)
+  if not atAH or not live then openAH() return end
+  local o = live.offers[1]
+  if not o then setButton(1, "Gerade kein Angebot", nil, false) return end
+  if max and o[1] > max then setButton(1, "Zu teuer geworden, weiter", function() done[d.key] = GetTime(); nextRow() end) return end
+  local n = live.commodity and qty() or 1
+  inp:SetShown(live.commodity); priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 0, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0)
+  local sum, got = FF.CostFor(live.offers, n)
+  if stage then
+    if stage.ask then setButton(1, "Bestätigen: " .. stage.n .. "x für " .. M(stage.total), FF.Confirm)
+    else setButton(1, "Wird gekauft …", nil, false) end
+  elseif got < n then setButton(1, "Nur " .. got .. " im Angebot", nil, false)
+  elseif sum > GetMoney() then setButton(1, "Dafür fehlt dir Gold", nil, false)
+  else setButton(1, n .. "x kaufen für " .. M(sum), function() FF.Buy(n, sum) end) end
+end
+
+function D_.flips(d, x)
+  local fl = FF.Flip(d.id, db.way, live and live.offers[1] and live.offers[1][1])
+  if not fl then return end
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
+  if fl.risky then setBox("Riskant", fl.why) else
+    local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
+  end
+  buyButton(d, fl.max); listButton(2, d)
+end
+function D_.buy(d, x)
+  local o = live and live.offers[1]
+  setLines({ { "Noch zu kaufen", d.n .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Günstigstes Angebot", o and M(o[1]) or x and M(x.minp) or "–" }, { "Marktwert", x and M(x.mkt) or "–" } })
+  local sum, got = 0, 0
+  if live then sum, got = FF.CostFor(live.offers, qty()) end
+  if x and got > 0 and sum / got > x.mkt * 1.2 then setBox("Teurer als sonst", "Üblich sind " .. M(x.mkt) .. " pro Stück.") else noteBox(d, x) end
+  buyButton(d)
+  setButton(2, "Von der Liste entfernen", function() tremove(FF.List().items, d.index); nextRow() end)
+  local r = FF.BestRecipe(d.id)
+  if r and not (live and live.commodity) then setButton(3, "Lieber die Zutaten kaufen", function()
+    tremove(FF.List().items, d.index)
+    for _, z in ipairs(r.reagents) do FF.AddItem(z[1], z[2] * math.ceil(d.n / r.qty)) end
+    sel, live = nil, nil; refresh(true)
+  end) end
+end
+function D_.sell(d, x)
+  if d.auction then
+    local low = FF.low[d.id]
+    setLines({ { "Dein Preis", M(d.price) }, { "Billigstes Angebot", low and M(low) or "–" }, { "Anzahl", d.n } })
+    if d.under then
+      local cost = AH.GetCancelCost(d.auction) or 0
+      noteBox(d, x, true)
+      setButton(1, "Auktion abbrechen" .. (cost > 0 and " (kostet " .. M(cost) .. ")" or ""), function() if atAH and AH.CanCancelAuction(d.auction) then AH.CancelAuction(d.auction); say("Auktion abgebrochen. Die Ware kommt per Post.") end end, atAH)
+      setButton(2, "Überspringen", function() skipped[d.key] = true; nextRow() end)
+    end
+    return
+  end
+  local o, paid, price = live and live.offers[1], FF.Paid(d.id), FF.Parse(priceBox:GetText())
+  local n, t = math.min(qty(), d.n), { { "Billigstes Angebot", o and M(o[1]) or live and "keins" or x and M(x.minp) or "–" } }
+  if paid then
+    t[2] = { "Du hast bezahlt", M(paid) }
+    if price then local g = FF.Net(price) - paid; t[3] = { "Gewinn pro Stück", M(g), g < 0 and RED or WHITE }; t[4] = { "Gewinn für " .. n .. " Stück", M(g * n), g < 0 and RED or GOLD } end
+  else t[2] = { "Üblicher Preis", x and M(x.target) or "–" }; if price then t[3] = { "Du bekommst für " .. n .. " Stück", M(FF.Net(price) * n), GOLD } end end
+  setLines(t)
+  if x and o and o[1] < x.target * 0.7 and x.dir ~= 1 and x.dir ~= 2 then setBox("Preis ist gerade niedrig", "Üblich sind " .. M(x.target) .. ". Warten kann sich lohnen.") else noteBox(d, x, true) end
+  if not atAH or not live then openAH() else
+    inp:Show(); priceBox:Show(); pL:Show(); durBtn:Show(); tL:Show(); durBtn.label:SetText(DURATION[db.dur]); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 120, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 120, 0)
+    setButton(1, stage and (stage.wait and "Wird eingestellt …" or "Bestätigen: " .. n .. "x einstellen") or n .. "x einstellen", FF.Post, price ~= nil and not (stage and stage.wait))
+  end
+  setButton(2, "Überspringen", function() skipped[d.key] = true; nextRow() end)
+end
+function D_.craft(d, x)
+  local r = d.recipe
+  dSub:SetText((PROF[r.prof] or r.prof) .. (x and ", " .. x.sold .. " Verkäufe pro Tag" or ""))
+  local cost, profit = FF.Craft(r)
+  local t = {}
+  for i, z in ipairs(r.reagents) do if i <= 6 then t[#t + 1] = { z[2] .. "x " .. (itemName(z[1]) or "lädt …"), FF.items[z[1]] and M(FF.items[z[1]].mkt * z[2]) or "nicht im AH" } end end
+  t[#t + 1] = { "Material zusammen", cost and M(cost) or "–", WHITE, WHITE }
+  if profit then t[#t + 1] = { "Gewinn nach Gebühr", M(profit), profit < 0 and RED or GOLD, WHITE } end
+  setLines(t)
+  setButton(2, "Zutaten auf die Einkaufsliste", function() for _, z in ipairs(r.reagents) do FF.AddItem(z[1], z[2]) end say("Zutaten stehen auf „" .. FF.List().name .. "“.") end)
+end
+function D_.chart(d, x)
+  local s, n, v = 0, 0, FF.History(d.id)
+  for i = math.max(1, #v - 6), #v do if v[i] > 0 then s, n = s + v[i], n + 1 end end
+  local dir = x and FF.DIR[x.dir]; local w, c = word(x)
+  local t = { { "Heute", x and M(x.mkt) or "–" }, { "Schnitt über 7 Tage", n > 0 and M(s / n) or "–" } }
+  if dir then t[3] = { "In 3 Tagen etwa", M(x.lo) .. " bis " .. M(x.hi), c } end
+  setLines(t)
+  local nt, nb = FF.Note(d.id)
+  if dir then setBox("Prognose: " .. w, dir[3] .. (nt and "\n" .. nt .. ": " .. nb or ""), dir[2] < 0 and "bad" or dir[2] > 0 and "good" or "info") elseif nt then setBox(nt, nb, "info") end
+  listButton(2, d)
+end
+function D_.book()
+  local r = FF.report
+  dSub:SetText("Dein Gewinn" .. (db.days == 0 and " insgesamt" or " in " .. db.days .. " Tagen"))
+  big:SetText(M(r.profit)); color(big, r.profit < 0 and RED or GOLD)
+  drawBars(r.days, db.days == 7 and 7 or 30)
+  yPos = -240
+  setLines({ { "Verkauft für", M(r.inn) }, { "AH-Gebühren", M(-r.fee) }, { "Gewinn", M(r.profit), r.profit < 0 and RED or GOLD }, { "Einkäufe", M(r.out) }, { "Ohne bekannten Einkauf", M(r.own) } })
+  setBox("So wird gerechnet", "Ware zählt erst beim Verkauf. Selbst Gesammeltes oder Hergestelltes steht extra, weil der Einkaufspreis fehlt.", "info")
+end
+function D_.news(d)
+  dSub:SetText(d.span); dName:SetWidth(228)
+  yPos = -76; setBox(d.kind, d.body, "info"); yPos = yPos - 14 - box:GetHeight() - 10
+  local t = {}
+  for i, id in ipairs(d.ids or {}) do if i <= 7 then local x = FF.items[id]; local w, c = word(x); t[i] = { itemName(id) or "lädt …", (x and M(x.mkt) .. "  " or "") .. (x and x.dir > 0 and w or ""), c } end end
+  setLines(t)
+end
+
+-- ---------- Verbindung zum Auktionshaus ----------
+local pending, scan
+local function send(fn) if AH.IsThrottledMessageSystemReady() then fn() else pending = fn end end
+local function query()
+  live = nil
+  if not atAH or not sel or not sel.id or sel.auction or not (tab == "flips" or tab == "buy" or tab == "sell") then return end
+  local key = sel.itemKey or AH.MakeItemKey(sel.id)
+  sel.itemKey = key
+  send(function() AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false) end)
+end
+function FF.QueryOwned() if atAH then C_Timer.After(0.2, function() if atAH then AH.QueryOwnedAuctions({}) end end) end end
+function FF.Select(d, index)
+  cancelQuote()
+  sel, live = d, nil
+  sel.pos = index
+  priceBox:SetText(""); qtyBox:SetText(tostring(tab == "flips" and 1 or d.n or 1))
+  query(); render(); detail()
+end
+nextRow = function()
+  local pos = sel and sel.pos or 1
+  cancelQuote(); sel, live = nil, nil; refresh()
+  for step = 0, #data do
+    local d = data[pos + step]
+    if d and not d.head then
+      if pos + step > offset + ROWS then offset = math.max(0, math.min(#data - ROWS, pos + step - 3)) end
+      FF.Select(d, pos + step) return
+    end
+  end
+  detail()
+end
+
+-- Angebote anderer Spieler, billigste zuerst: { {preis, menge, auktion}, ... }
+local function readResults(isCommodity)
+  local t = {}
+  if isCommodity then
+    for i = 1, AH.GetNumCommoditySearchResults(sel.id) do
+      local r = AH.GetCommoditySearchResultInfo(sel.id, i)
+      if r and r.quantity > r.numOwnerItems then t[#t + 1] = { r.unitPrice, r.quantity - r.numOwnerItems, r.auctionID } end
+    end
+  else
+    for i = 1, AH.GetNumItemSearchResults(sel.itemKey) do
+      local r = AH.GetItemSearchResultInfo(sel.itemKey, i)
+      if r and r.buyoutAmount and not r.containsOwnerItem and not r.containsAccountItem then t[#t + 1] = { r.buyoutAmount, r.quantity, r.auctionID } end
+    end
+    table.sort(t, function(a, b) return a[1] < b[1] end)
+  end
+  live = { commodity = isCommodity, offers = t }
+  local x, plain = FF.items[sel.id], isCommodity or (sel.itemKey.itemSuffix or 0) == 0
+  if t[1] and plain then
+    FF.low[sel.id] = t[1][1]
+    -- Preise aus dem Blackwater-AH gehören nicht zum eigenen Haus
+    if not atNeutral and x then x.minp = t[1][1] elseif atNeutral and FF.neutral[sel.id] then FF.neutral[sel.id].minp = t[1][1] end
+  end
+  if tab == "sell" and priceBox:GetText() == "" then
+    -- billigstes Angebot treffen; einen einzelnen Ausreißer unter 80 % des Marktwerts ignorieren
+    local price = t[1] and t[1][1] or x and x.target
+    if t[1] and t[2] and x and t[1][1] < x.mkt * 0.8 and t[1][2] < 5 then price = t[2][1] end
+    if price then priceBox:SetText(M(price)) end
+  elseif tab == "flips" and isCommodity then
+    local fl = FF.Flip(sel.id, db.way, t[1] and t[1][1])
+    if fl then qtyBox:SetText(tostring(math.max(1, FF.FlipCount(t, fl.max, fl.sold, BUDGET[db.budget] > 0 and math.min(BUDGET[db.budget], GetMoney()) or GetMoney())))) end
+  end
+  detail()
+end
+
+-- Kaufen: ein Klick. Handelsware wird nur zum Preis auf dem Knopf (oder billiger) bestätigt, sonst fragt das Addon noch einmal.
+function FF.Buy(n, sum)
+  if not atAH or not sel or not live or stage then return end
+  if live.commodity then stage = { quote = true, n = n, max = sum }; AH.StartCommoditiesPurchase(sel.id, n)
+  else local o = live.offers[1]; stage = { n = 1, total = o[1], auction = o[3] }; AH.PlaceBid(o[3], o[1]) end
+  detail()
+end
+function FF.Confirm()
+  if not stage or not stage.total then return end
+  stage.ask = nil; stage.sent = true
+  AH.ConfirmCommoditiesPurchase(sel.id, stage.n); if stage then detail() end
+end
+local function bought()
+  if not sel or not stage then return end
+  local id, n = sel.id, stage.n
+  FF.Bought(id, n, stage.total)
+  say(n .. "x " .. (itemName(id) or "Ware") .. " für " .. M(stage.total) .. " gekauft. Die Ware kommt per Post.")
+  stage = nil
+  if tab == "buy" then
+    local l = FF.List().items
+    for i, e in ipairs(l) do if e.id == id then e.n = e.n - n; if e.n <= 0 then tremove(l, i) end break end end
+  else done[sel.key] = GetTime() end
+  nextRow()
+end
+function FF.Post()
+  local n, price, d = math.min(qty(), sel.n), FF.Parse(priceBox:GetText()), sel
+  if not price or not atAH then return end
+  if not d.loc:IsValid() or C_Item.GetItemID(d.loc) ~= d.id then say("Das Item liegt nicht mehr dort. Wähle es neu aus."); sel = nil; refresh() return end
+  n = math.min(n, AH.GetAvailablePostCount(d.loc)); if n < 1 then return end
+  local name = itemName(d.id); if name then db.names[name] = d.id end
+  if d.name then db.names[d.name] = d.id end
+  local again
+  if live.commodity then
+    if stage then AH.ConfirmPostCommodity(d.loc, db.dur, n, price) else again = AH.PostCommodity(d.loc, db.dur, n, price) end
+  else
+    if stage then AH.ConfirmPostItem(d.loc, db.dur, n, nil, price) else again = AH.PostItem(d.loc, db.dur, n, nil, price) end
+  end
+  stage = again and { post = true } or { post = true, wait = true }
+  detail()
+end
+local function edited(_, user) if user then if stage and not stage.wait then cancelQuote() end detail() end end
+qtyBox:SetScript("OnTextChanged", edited); priceBox:SetScript("OnTextChanged", edited)
+
+-- ---------- Inhalte der Bereiche ----------
+local build = {}
+function build.flips(match)
+  local from, budget, now = db.way == 2 and FF.neutral or FF.items, BUDGET[db.budget], GetTime()
+  for id in pairs(from) do
+    if not (done["f" .. id] and now - done["f" .. id] < 900) then
+      local fl = FF.Flip(id, db.way)
+      if fl and fl.profit >= 500 and fl.buy <= fl.max and (budget == 0 or fl.buy <= budget) and (db.risk or not fl.risky) and match(id) then
+        local note = FF.Note(id)
+        data[#data + 1] = { key = "f" .. id, id = id, score = fl.profit * math.min(fl.sold, 5), c1 = M(fl.max), c2 = M(fl.profit), cc = fl.risky and GREY or GOLD, sub = fl.risky and "riskant" or note, subc = fl.risky and RED or PEACH }
+      end
+    end
+  end
+  table.sort(data, function(a, b) if a.score == b.score then return a.id < b.id end return a.score > b.score end)
+  return "Item", "Kaufen bis", "Gewinn"
+end
+function build.buy(match)
+  local sum = 0
+  for i, e in ipairs(FF.List().items) do
+    local x = FF.items[e.id]
+    sum = sum + (x and x.mkt * e.n or 0)
+    if match(e.id) then
+      local dir = x and x.dir or 0
+      data[#data + 1] = { key = "b" .. e.id, id = e.id, n = e.n, index = i, c1 = tostring(e.n), c2 = x and M(x.mkt * e.n) or "–", sub = (dir == 1 or dir == 2) and "wird wohl billiger" or (dir == 5 or dir == 6) and "wird wohl teurer" or nil, subc = dir <= 2 and GREEN or PEACH }
+    end
+  end
+  if #data > 0 then data[#data + 1] = { head = "Alles zusammen", c2 = M(sum) } end
+  return "Material", "Anzahl", "Zusammen"
+end
+function build.sell(match)
+  local under, rest = {}, {}
+  for _, o in ipairs(owned) do
+    local low = FF.low[o.id]
+    o.under = o.plain and low ~= nil and low < o.price
+    if match(o.id) and not (o.under and skipped[o.key]) then
+      o.c1, o.c2, o.cc = tostring(o.n), M(o.price), WHITE
+      o.sub, o.subc = o.under and "unterboten um " .. M(o.price - low) or nil, RED
+      table.insert(o.under and under or rest, o)
+    end
+  end
+  local seen, bags = {}, {}
+  for bag = 0, 5 do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local c = C_Container.GetContainerItemInfo(bag, slot)
+      if c and not c.isBound and match(c.itemID) and not skipped["s" .. c.hyperlink] then
+        local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+        if not atAH or AH.IsSellItemValid(loc, false) then
+          local d = seen[c.hyperlink]
+          if d then d.n = d.n + c.stackCount
+          else
+            local x = FF.items[c.itemID]
+            d = { key = "s" .. c.hyperlink, id = c.itemID, n = c.stackCount, name = c.hyperlink:match("%[(.-)%]"), loc = loc, itemKey = atAH and AH.GetItemKeyFromItem(loc) or nil, x = x }
+            seen[c.hyperlink] = d; bags[#bags + 1] = d
+          end
+        end
+      end
+    end
+  end
+  for _, d in ipairs(bags) do
+    local x = d.x
+    d.c1, d.c2, d.score = tostring(d.n), x and M(x.minp) or "–", x and x.minp * d.n or 0
+    if x and (x.dir == 1 or x.dir == 2) then d.sub, d.subc = "fällt wohl, jetzt verkaufen", RED elseif x and x.dir >= 5 then d.sub, d.subc = "steigt wohl, warten", GREEN end
+  end
+  table.sort(bags, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
+  local function add(t, h) if #t > 0 then data[#data + 1] = h; for _, d in ipairs(t) do data[#data + 1] = d end end end
+  add(under, { head = "Unterboten", c1 = "Anzahl", c2 = "Dein Preis" }); add(bags, { head = "In deinen Taschen", c1 = "Anzahl", c2 = "Einstellen für" }); add(rest, { head = "Eingestellt", c1 = "Anzahl", c2 = "Dein Preis" })
+end
+function build.craft(match)
+  for _, r in ipairs(FF.recipes) do
+    if (not prof or r.prof == prof) then
+      local name = r.id == 0 and (C_Spell.GetSpellName(r.spell) or "Verzauberung") or nil
+      if match(r.id > 0 and r.id or nil, name) then
+        local cost, profit = FF.Craft(r)
+        local sold = FF.items[r.id] and FF.items[r.id].sold or 0
+        data[#data + 1] = { key = "c" .. r.spell .. "-" .. r.id, id = r.id > 0 and r.id or nil, name = name, recipe = r, score = profit and (profit > 0 and profit * math.min(sold, 5) or profit) or -math.huge, c1 = cost and M(cost) or "–", c2 = profit and M(profit) or "–", cc = profit and (profit < 0 and RED or GOLD) or GREY, sub = not cost and "Zutat nicht im AH" or profit and sold < 1 and "wird kaum gekauft" or nil }
+      end
+    end
+  end
+  table.sort(data, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
+  return "Rezept", "Material", "Gewinn"
+end
+function build.chart(match)
+  for id, x in pairs(FF.items) do
+    local dir = FF.DIR[x.dir]
+    if (trend == 0 or dir and dir[2] == trend) and (dir or FF.history[id]) and match(id) then
+      local w, c = word(x)
+      data[#data + 1] = { key = "k" .. id, id = id, score = x.mkt * x.sold, c1 = M(x.mkt), c2 = w, cc = c }
+    end
+  end
+  table.sort(data, function(a, b) if a.score == b.score then return a.id < b.id end return a.score > b.score end)
+  return "Item", "Marktwert", "Nächste 3 Tage"
+end
+function build.book(match)
+  FF.report = FF.Report(db.days)
+  for i, e in ipairs(FF.report.items) do
+    if match(e.id, e.name) then
+      local free = e.cost == 0 and e.profit == 0
+      data[#data + 1] = { key = "l" .. i, id = e.id, name = not e.id and e.name or nil, c1 = tostring(e.n), c2 = free and M(e.own) or (e.profit > 0 and "+" or "") .. M(e.profit), cc = free and WHITE or e.profit < 0 and RED or GOLD, sub = free and "ohne Einkauf" or "gekauft für " .. M(e.cost) }
+    end
+  end
+  return "Item", "Verkauft", "Gewinn"
+end
+function build.news()
+  local now = GetServerTime()
+  local function day(t) return date("%d.%m.", t) end
+  local function add(t, h) if #t > 0 then data[#data + 1] = { head = h }; for _, d in ipairs(t) do data[#data + 1] = d end end end
+  local cal, news = {}, {}
+  for i, e in ipairs(FF.calendar) do
+    cal[#cal + 1] = { key = "e" .. i, name = e.title, icon = e.icon, wide = true, c2 = e.from <= now and "läuft" or "in " .. math.ceil((e.from - now) / 86400) .. " Tagen", cc = e.from <= now and GREEN or SOFT, sub = day(e.from) .. " bis " .. day(e.to), ids = e.ids, kind = "Feiertag im Spiel", body = e.text or "Zu diesem Ereignis kenne ich keine Auswirkung auf Preise.", span = day(e.from) .. " bis " .. day(e.to) }
+  end
+  for i, n in ipairs(D.news or {}) do
+    if now <= n[2] then news[#news + 1] = { key = "n" .. i, name = n[3], icon = 134939, wide = true, c2 = day(n[1]), cc = SOFT, sub = #n[4] > 0 and #n[4] .. (#n[4] == 1 and " Item betroffen" or " Items betroffen") or nil, ids = n[4], kind = "Was sich ändert", body = n[3], span = "Meldung vom " .. day(n[1]) } end
+  end
+  add(news, "Patchnotes und Ankündigungen"); add(cal, "Feiertage im Spielkalender")
+end
+
+local EMPTY = { flips = "Gerade keine Flips mit diesen Filtern.", buy = "Die Liste ist leer. Lege Items über „Auf die Einkaufsliste“ hinein.", sell = "Nichts Verkäufliches in den Taschen.", craft = "Kein Rezept gefunden.", chart = "Kein Item gefunden.", book = "Noch keine Verkäufe. Sie zählen ab jetzt, sobald du die Post abholst.", news = "Gerade keine Neuigkeiten." }
+refresh = function(first)
+  if not db or not f:IsShown() then return end
+  for k, b in pairs(tabs) do b.bg:SetShown(k == tab); color(b.label, k == tab and WHITE or SOFT) end
+  server.label:SetText(SETNAME[db.set] .. (faction == "horde" and ", Horde" or ", Allianz")); stand:SetText("Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()))
+  data = {}
+  local q = search:GetText():lower()
+  local a, b, c = build[tab](function(id, n) if q == "" then return true end n = n or itemName(id); return n ~= nil and n:lower():find(q, 1, true) ~= nil end)
+  head.t:SetText(a or ""); head.c1:SetText(b or ""); head.c2:SetText(c or ""); hr:SetShown(a ~= nil)
+  offset = math.max(0, math.min(offset, #data - ROWS))
+  search:SetShown(tab ~= "news")
+  L1:Show(); L2:Show()
+  if tab == "flips" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Set("Filter")
+  elseif tab == "sell" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Hide()
+  elseif tab == "buy" then L1:Set("Import"); L2:Set("Liste: " .. FF.List().name)
+  elseif tab == "craft" then L1:Set(PROF[prof] or prof or "Alle Berufe"); L2:Hide()
+  elseif tab == "chart" then L1:Set(trend == 0 and "Alle Prognosen" or trend < 0 and "Nur fallende" or "Nur steigende"); L2:Hide()
+  elseif tab == "book" then L1:Set(db.days == 0 and "Alles" or "Letzte " .. db.days .. " Tage"); L2:Hide()
+  else L1:Hide(); L2:Hide() end
+  foot:SetText(#data == 0 and (q ~= "" and "Nichts gefunden. Namen laden beim ersten Suchen kurz nach." or EMPTY[tab]) or #data > ROWS and (offset + 1) .. " bis " .. math.min(#data, offset + ROWS) .. " von " .. #data .. ", weiter mit dem Mausrad" or "")
+  -- Auswahl behalten oder auf die erste Zeile setzen
+  if sel then
+    local found
+    for i, d in ipairs(data) do if d.key == sel.key then found = d; if d ~= sel then d.itemKey = sel.itemKey; sel = d end sel.pos = i break end end
+    if not found and not stage then sel, live = nil, nil end
+  end
+  if not sel and first then for i, d in ipairs(data) do if not d.head then FF.Select(d, i) return end end end
+  render(); detail()
+end
+search:SetScript("OnTextChanged", function() ph:SetShown(search:GetText() == ""); offset = 0; refresh() end)
+
+-- ---------- Import ----------
+local import = CreateFrame("Frame", nil, blocker); import:SetSize(420, 150); import:SetPoint("CENTER", 0, 0); import:EnableMouse(true); import:Hide()
+fill(import, { 0.13, 0.145, 0.165 }):SetAllPoints()
+local iT = text(import, 14, WHITE); iT:SetPoint("TOPLEFT", 20, -18); iT:SetText("Listen-Code einfügen (Strg+V)")
+local code = input(import, 380, 35); code:SetPoint("TOPLEFT", 20, -46); code:SetMaxLetters(0)
+local function hideImport() import:Hide(); blocker:Hide() end
+local iOk = flat(import, 185, 35, 13.5, { 0.94, 0.77, 0.33 }, { 0.09, 0.08, 0.04 }, function()
+  local l = FF.ParseList(code:GetText())
+  if not l then say("Der Code ist nicht lesbar. Kopiere ihn noch einmal.") return end
+  db.lists[#db.lists + 1] = l; db.cur = #db.lists; hideImport(); sel = nil; refresh(true)
+end)
+local iNo = flat(import, 185, 35, 13.5, { 0.2, 0.215, 0.24 }, WHITE, hideImport)
+iOk:SetPoint("BOTTOMLEFT", 20, 18); iNo:SetPoint("BOTTOMRIGHT", -20, 18); iOk.label:SetText("Übernehmen"); iNo.label:SetText("Abbrechen")
+blocker:SetScript("OnHide", function() import:Hide(); pop:Hide() end); blocker:SetScript("OnShow", function() pop:SetShown(not import:IsShown()) end)
+
+-- ---------- Knöpfe oben rechts ----------
+local function startScan(quiet)
+  if not atAH then if not quiet then say("Öffne zuerst das Auktionshaus.") end return end
+  if scan then return end
+  scan = { key = db.set .. "-" .. (atNeutral and "neutral" or faction), p = {}, n = 0 }
+  send(function() AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }) end)
+  refresh()
+end
+L1:SetScript("OnClick", function()
+  if tab == "flips" or tab == "sell" then startScan()
+  elseif tab == "buy" then import:Show(); blocker:Show(); pop:Hide(); code:SetText(""); code:SetFocus()
+  elseif tab == "craft" then
+    local t, seen = { { "Alle Berufe", function() prof = nil; sel = nil; offset = 0; refresh(true) end, not prof } }, {}
+    for _, r in ipairs(FF.recipes) do if not seen[r.prof] then seen[r.prof] = true; t[#t + 1] = { PROF[r.prof] or r.prof, function() prof = r.prof; sel = nil; offset = 0; refresh(true) end, prof == r.prof } end end
+    menu(L1, t)
+  elseif tab == "chart" then
+    local t = {}
+    for _, e in ipairs({ { 0, "Alle Prognosen" }, { -1, "Nur fallende" }, { 1, "Nur steigende" } }) do t[#t + 1] = { e[2], function() trend = e[1]; sel = nil; offset = 0; refresh(true) end, trend == e[1] } end
+    menu(L1, t)
+  else
+    local t = {}
+    for _, e in ipairs({ { 7, "Letzte 7 Tage" }, { 30, "Letzte 30 Tage" }, { 0, "Alles" } }) do t[#t + 1] = { e[2], function() db.days = e[1]; offset = 0; refresh() end, db.days == e[1] } end
+    menu(L1, t)
+  end
+end)
+L2:SetScript("OnClick", function()
+  local t = {}
+  local function again() cancelQuote(); sel = nil; offset = 0; refresh(true) end
+  if tab == "flips" then
+    t[1] = { "Wo kaufen und verkaufen" }
+    for i, w in ipairs(WAY) do t[#t + 1] = { w, function() db.way = i; again() end, db.way == i } end
+    t[#t + 1] = { "Höchstpreis pro Stück" }
+    for i, b in ipairs(BUDGET) do t[#t + 1] = { b == 0 and "egal" or "bis " .. M(b), function() db.budget = i; again() end, db.budget == i } end
+    t[#t + 1] = { "Sonstiges" }
+    t[#t + 1] = { db.risk and "Riskante: sichtbar" or "Riskante: ausgeblendet", function() db.risk = not db.risk; again() end, db.risk }
+    t[#t + 1] = { db.autoscan and "Automatisch scannen: an" or "Automatisch scannen: aus", function() db.autoscan = not db.autoscan end, db.autoscan }
+  else
+    for i, l in ipairs(db.lists) do t[#t + 1] = { l.name, function() db.cur = i; again() end, db.cur == i } end
+    t[#t + 1] = { "Liste bearbeiten" }
+    t[#t + 1] = { "Neue Liste anlegen", function() db.lists[#db.lists + 1] = { name = "Liste " .. (#db.lists + 1), items = {} }; db.cur = #db.lists; again() end }
+    t[#t + 1] = { "„" .. FF.List().name .. "“ löschen", function() menu(L2, { { "Wirklich löschen?" }, { "Ja, löschen", function() tremove(db.lists, db.cur); if #db.lists == 0 then db.lists[1] = { name = "Meine Liste", items = {} } end db.cur = 1; again() end }, { "Nein", function() end } }) end }
+  end
+  menu(L2, t)
+end)
+
+-- ---------- Scan: günstigster Preis jedes Items im offenen Auktionshaus ----------
+local function scanStep(results)
+  if not scan then return end
+  for _, r in ipairs(results or {}) do
+    local id = r.itemKey.itemID
+    if r.minPrice and r.minPrice > 0 and r.itemKey.itemSuffix == 0 and r.totalQuantity > 0 then
+      if not scan.p[id] then scan.n = scan.n + 1 end
+      scan.p[id] = math.min(scan.p[id] or math.huge, r.minPrice)
+    end
+  end
+  if tab == "flips" or tab == "sell" then L1:Set(scan.n .. " Items …") end
+  if AH.HasFullBrowseResults() then
+    local t = {}
+    for id, p in pairs(scan.p) do t[#t + 1] = id .. ":" .. p end
+    db.scans[scan.key] = { ts = GetServerTime(), data = table.concat(t, ";") }
+    say("Scan fertig: " .. scan.n .. " Items mit frischen Preisen.")
+    scan, done, skipped = nil, {}, {}; FF.Load(db.set .. "-" .. faction); refresh(sel == nil)
+  elseif AH.IsThrottledMessageSystemReady() then AH.RequestMoreBrowseResults()
+  else scan.more = true end
+end
+local function scanStop() if scan then scan = nil; refresh() end end
+
+-- ---------- Post ----------
+local mailOpen, mailBtn, taking, tries, lastMail
+local function pattern(s) return s and "^" .. s:gsub("([%(%)%.%%%+%-%*%?%[%^%$])", "%%%1"):gsub("%%%%s", ".+") .. "$" end
+local SUBJECTS = { pattern(AUCTION_EXPIRED_MAIL_SUBJECT), pattern(AUCTION_REMOVED_MAIL_SUBJECT), pattern(AUCTION_SOLD_MAIL_SUBJECT), pattern(AUCTION_WON_MAIL_SUBJECT) }
+local function auctionMail(i)
+  local _, _, _, subject, money, cod, _, count = GetInboxHeaderInfo(i)
+  if (cod or 0) > 0 or (money or 0) == 0 and (count or 0) == 0 then return false end
+  local kind = GetInboxInvoiceInfo(i)
+  if kind == "seller" or kind == "buyer" then return true, count end
+  if kind then return false end
+  for _, p in pairs(SUBJECTS) do if subject and subject:find(p) then return true, count end end
+  return false
+end
+local function idOf(name)
+  if db.names[name] then return db.names[name] end
+  for id in pairs(FF.items) do if names[id] == name then return id end end
+  if C_Item.GetItemInfoInstant then return (C_Item.GetItemInfoInstant(name)) end
+end
+local recorded = {}
+-- läuft bei jedem Entnehmen mit, auch wenn du Post von Hand holst
+local function record(i)
+  local _, _, _, subject, money, cod, _, count = GetInboxHeaderInfo(i)
+  if (cod or 0) > 0 then return end
+  local kind, name, _, bid, _, _, cut, _, _, _, n = GetInboxInvoiceInfo(i)
+  if kind == "seller" and (money or 0) == 0 or kind == "buyer" and (count or 0) == 0 or kind ~= "seller" and kind ~= "buyer" then return end
+  local key = kind .. i .. "/" .. GetInboxNumItems() .. subject .. money
+  if recorded[key] and GetTime() - recorded[key] < 5 then return end
+  recorded[key] = GetTime()
+  if kind == "seller" then FF.Sold(name and idOf(name), name, math.max(1, n or 1), bid, cut or 0)
+  else
+    local id, q = nil, 0
+    for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do local _, item, _, m = GetInboxItem(i, a); if item then id = id or item; q = q + (m or 1) end end
+    if id and bid and bid > 0 then FF.Bought(id, math.max(1, q), bid, true) end
+  end
+  if f:IsShown() and tab == "book" then refresh() end
+end
+hooksecurefunc("TakeInboxMoney", record); hooksecurefunc("AutoLootMailItem", record); hooksecurefunc("TakeInboxItem", record)
+local function freeSlots() local n = 0; for b = 0, 4 do n = n + (C_Container.GetContainerNumFreeSlots(b) or 0) end return n end
+local function stopMail(t) taking = false; if mailBtn then mailBtn.label:SetText("Auktionspost abholen"); mailBtn:SetEnabled(true) end if t then say(t) end end
+local function takeMail()
+  if not mailOpen or not taking then return end
+  local num, total = GetInboxNumItems()
+  for i = num, 1, -1 do
+    local ok, count = auctionMail(i)
+    if ok then
+      if (count or 0) > 0 and freeSlots() == 0 then stopMail("Deine Taschen sind voll.") return end
+      local key = i .. "/" .. num
+      tries = key == lastMail and tries + 1 or 0; lastMail = key
+      if tries > 5 then stopMail("Ein Brief lässt sich gerade nicht leeren. Versuche es gleich noch einmal.") return end
+      AutoLootMailItem(i); C_Timer.After(0.6, takeMail) return
+    end
+  end
+  stopMail((total or 0) > num and "Fertig. Es warten noch Briefe, sie erscheinen nach etwa einer Minute." or "Auktionspost abgeholt.")
+end
+
+-- ---------- Ereignisse ----------
+local function detect()
+  local function rule(n) local g = Enum.GameRule and Enum.GameRule[n]; return g and C_GameRules and C_GameRules.IsGameRuleActive(g) end
+  local pvp, rp = rule("PvPRuleset"), rule("RPRuleset")
+  return rp and (pvp and "E" or "D") or (pvp and "A" or "B")
+end
+f:SetScript("OnShow", function()
+  f:SetScale(math.min(1, UIParent:GetWidth() / 1060, UIParent:GetHeight() / 640))
+  if db.pos then f:ClearAllPoints(); f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4]) end
+  refresh(true)
+end)
+f:SetScript("OnHide", function() cancelQuote(); sel, live = nil, nil; blocker:Hide() end)
+
+local E = {}
+function E.PLAYER_LOGIN()
+  db = FF.Init()
+  faction = UnitFactionGroup("player") == "Horde" and "horde" or "alliance"
+  if not db.manual or not SETNAME[db.set] then db.set = detect() end
+  FF.Load(db.set .. "-" .. faction)
+  if GetCurrentRegion and GetCurrentRegion() ~= 3 then say("Die mitgelieferten Preise gelten nur für EU-Server.") end
+  if GetServerTime() - D.ts > 172800 then say("Die Preise sind älter als zwei Tage. Prüfe, ob der Updater auf deinem PC läuft.") end
+  if C_Calendar and C_Calendar.OpenCalendar then C_Timer.After(5, function() C_Calendar.OpenCalendar() end) end
+end
+function E.CALENDAR_UPDATE_EVENT_LIST() E.CALENDAR_UPDATE_EVENT_LIST = function() end; C_Timer.After(1, function() FF.ReadCalendar(); refresh() end) end
+function E.AUCTION_HOUSE_SHOW()
+  atAH = true; local g = UnitFactionGroup("npc"); atNeutral = g ~= "Alliance" and g ~= "Horde"
+  if f:IsShown() then refresh(true) else f:Show() end
+  FF.QueryOwned()
+  if db.autoscan then
+    local s = db.scans[db.set .. "-" .. (atNeutral and "neutral" or faction)]
+    if not s or GetServerTime() - s.ts > 1800 then C_Timer.After(1.5, function() startScan(true) end) end
+  end
+end
+function E.AUCTION_HOUSE_CLOSED() atAH = false; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
+function E.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() if scan then scanStep(AH.GetBrowseResults()) end end
+function E.AUCTION_HOUSE_BROWSE_RESULTS_ADDED(r) scanStep(r) end
+function E.AUCTION_HOUSE_BROWSE_FAILURE() if scan then say("Der Scan wurde abgebrochen. Versuche es gleich noch einmal."); scanStop() end end
+function E.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
+  if pending then local fn = pending; pending = nil; fn()
+  elseif scan and scan.more then scan.more = nil; AH.RequestMoreBrowseResults() end
+end
+function E.OWNED_AUCTIONS_UPDATED()
+  owned = {}
+  for i = 1, AH.GetNumOwnedAuctions() do
+    local o = AH.GetOwnedAuctionInfo(i)
+    if o and o.status == Enum.AuctionStatus.Active and o.buyoutAmount then
+      local id, name = o.itemKey.itemID, o.itemLink and o.itemLink:match("%[(.-)%]") or itemName(o.itemKey.itemID)
+      if name then db.names[name] = id end
+      owned[#owned + 1] = { key = "o" .. o.auctionID, auction = o.auctionID, id = id, name = name, n = o.quantity, price = o.buyoutAmount, plain = (o.itemKey.itemSuffix or 0) == 0 }
+    end
+  end
+  if tab == "sell" and not stage then refresh() end
+end
+function E.AUCTION_CANCELED() FF.QueryOwned() end
+function E.COMMODITY_SEARCH_RESULTS_UPDATED(id) if sel and id == sel.id and sel.itemKey and not stage then readResults(true) end end
+function E.ITEM_SEARCH_RESULTS_UPDATED(key) if sel and key.itemID == sel.id and sel.itemKey and not stage then sel.itemKey = key; readResults(false) end end
+function E.COMMODITY_PRICE_UPDATED(_, total)
+  if not stage or not stage.quote or stage.sent then return end
+  stage.total = total
+  if total <= stage.max and not db.twoClicks then FF.Confirm() else stage.ask = true; detail() end
+end
+local function failed(t) if stage and (stage.quote or stage.auction) then stage = nil; say(t); query(); detail() end end
+function E.COMMODITY_PRICE_UNAVAILABLE() failed("Dieses Angebot ist weg. Der Preis wird neu geladen.") end
+function E.COMMODITY_PURCHASE_FAILED() failed("Der Kauf hat nicht geklappt. Der Preis wird neu geladen.") end
+function E.COMMODITY_PURCHASE_SUCCEEDED() if stage and stage.quote then bought() end end
+function E.AUCTION_HOUSE_PURCHASE_COMPLETED(id) if stage and stage.auction == id then bought() end end
+function E.AUCTION_HOUSE_AUCTION_CREATED()
+  FF.QueryOwned()
+  if tab == "sell" and stage and stage.post then say((itemName(sel.id) or "Ware") .. " eingestellt."); stage = nil; C_Timer.After(0.3, function() if tab == "sell" and f:IsShown() then nextRow() end end) end
+end
+function E.AUCTION_HOUSE_SHOW_ERROR() if stage then local buy = not stage.post; stage = nil; if buy then query() end detail() end end
+-- Sollte das Spiel die Bestätigung ohne Klick verbieten, fragt das Addon ab dann immer nach
+local function blocked(addon) if addon == "FlipFinder" and stage and stage.sent then db.twoClicks = true; stage.sent, stage.ask = nil, true; detail() end end
+E.ADDON_ACTION_BLOCKED, E.ADDON_ACTION_FORBIDDEN = blocked, blocked
+function E.BAG_UPDATE_DELAYED() if f:IsShown() and not stage and (tab == "sell" or tab == "buy") then refresh() end end
+function E.MAIL_SHOW()
+  mailOpen = true
+  if not mailBtn then
+    mailBtn = flat(MailFrame, 190, 28, 13, { 0.94, 0.77, 0.33 }, { 0.09, 0.08, 0.04 }, function() if taking then return end taking, tries, lastMail = true, 0, nil; mailBtn.label:SetText("Post wird geholt …"); mailBtn:SetEnabled(false); takeMail() end)
+    mailBtn:SetPoint("BOTTOMLEFT", MailFrame, "TOPLEFT", 60, 4)
+  end
+  stopMail()
+end
+function E.MAIL_CLOSED() mailOpen, taking = false, false end
+local queued
+function E.ITEM_DATA_LOAD_RESULT(id)
+  if names[id] == false then names[id] = nil; names[id] = C_Item.GetItemNameByID(id) or false end
+  if f:IsShown() and not queued then queued = true; C_Timer.After(0.3, function() queued = nil; if search:GetText() ~= "" and not stage then refresh() else render(); if not stage then detail() end end end) end
+end
+for n in pairs(E) do f:RegisterEvent(n) end
+f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e](...) end end)
+
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, d)
+  local x = d and d.id and FF.items[d.id]
+  if not x or tip ~= GameTooltip then return end
+  tip:AddDoubleLine("Flip-Finder Marktwert", M(x.mkt), 0.94, 0.77, 0.33, 1, 1, 1)
+  local w, c = word(x)
+  tip:AddDoubleLine(x.sold .. " Verkäufe pro Tag", w, 0.94, 0.77, 0.33, c[1], c[2], c[3])
+end)
+
+SLASH_FLIPFINDER1 = "/flip"
+SlashCmdList.FLIPFINDER = function() f:SetShown(not f:IsShown()) end

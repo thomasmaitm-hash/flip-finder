@@ -1,0 +1,280 @@
+-- Flip-Finder für WoW: Forever, Rechenteil. Preise: Data by Umbral Market (umbralmarket.com/forever)
+local D = FlipFinderData
+local FF = { CUT = 0.05, items = {}, neutral = {}, history = {}, low = {} }
+FlipFinder = FF
+
+-- ---------- Geld ----------
+function FF.Money(c)
+  c = math.floor((c or 0) + 0.5)
+  local neg = c < 0 and "-" or ""
+  c = math.abs(c)
+  local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+  local t = {}
+  if g > 0 then t[#t + 1] = g .. "g" end
+  if s > 0 then t[#t + 1] = s .. "s" end
+  if k > 0 and g < 100 or #t == 0 then t[#t + 1] = k .. "c" end
+  return neg .. table.concat(t, " ")
+end
+function FF.Parse(s)
+  s = (s or ""):lower():gsub(",", ".")
+  local sum = 0
+  for n, u in s:gmatch("([%d%.]+)%s*([gsc])") do
+    n = tonumber(n)
+    if not n then return nil end
+    sum = sum + n * (u == "g" and 10000 or u == "s" and 100 or 1)
+  end
+  local rest = s:gsub("[%d%.]+%s*[gsc]", ""):gsub("%s", "")
+  if rest ~= "" or sum <= 0 then return nil end
+  return math.floor(sum + 0.5)
+end
+function FF.Net(price, cut) return math.floor(price * (1 - (cut or FF.CUT))) - 1 end
+
+-- ---------- Prognose ----------
+-- Trefferquoten aus dem Test auf den letzten 14 Tagen (EU)
+FF.DIR = {
+  { "fällt stark", -1, "In 86 % ähnlicher Fälle stand der Preis nach 3 Tagen nicht höher." },
+  { "fällt", -1, "In 73 % ähnlicher Fälle stand der Preis nach 3 Tagen nicht höher." },
+  { "unklar", 0, "Hier ist keine Richtung erkennbar." },
+  { "steigt leicht", 1, "In 59 % ähnlicher Fälle stieg der Preis in 3 Tagen." },
+  { "steigt klar", 1, "In 68 % ähnlicher Fälle stieg der Preis in 3 Tagen." },
+  { "steigt stark", 1, "In 75 % ähnlicher Fälle stieg der Preis in 3 Tagen." },
+}
+
+-- ---------- Preise laden ----------
+local function readHouse(key)
+  local h = {}
+  for id, minp, mkt, target, sold, dir, lo, hi in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+)") do
+    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi) }
+  end
+  -- der eigene Scan aus dem Spiel ist frischer als die mitgelieferten Preise
+  local s = FF.db and FF.db.scans[key]
+  if s and s.ts > D.ts then
+    for id, p in s.data:gmatch("(%d+):(%d+)") do
+      local x = h[tonumber(id)]
+      if x then x.minp = tonumber(p); x.mkt = math.max(x.mkt, x.minp) end
+    end
+  end
+  return h
+end
+function FF.Load(key)
+  FF.key, FF.items, FF.neutral, FF.history, FF.low = key, readHouse(key), readHouse(key:sub(1, 1) .. "-neutral"), {}, {}
+  for id, v in (D.history[key] or ""):gmatch("(%d+):([%d,]+)") do FF.history[tonumber(id)] = v end
+  local s = FF.db and FF.db.scans[key]
+  if s and s.ts > D.ts then for id, p in s.data:gmatch("(%d+):(%d+)") do FF.low[tonumber(id)] = tonumber(p) end end
+  if not FF.recipes then
+    FF.recipes, FF.byProduct = {}, {}
+    for product, spell, qty, prof, reag in D.recipes:gmatch("(%d+):(%d+):(%d+):([%a%-]+):([%d%*,]*)") do
+      local r = { id = tonumber(product), spell = tonumber(spell), qty = tonumber(qty), prof = prof, reagents = {} }
+      for i, n in reag:gmatch("(%d+)%*(%d+)") do r.reagents[#r.reagents + 1] = { tonumber(i), tonumber(n) } end
+      FF.recipes[#FF.recipes + 1] = r
+      FF.byProduct[r.id] = FF.byProduct[r.id] or {}; table.insert(FF.byProduct[r.id], r)
+    end
+  end
+  return FF.items, FF.recipes
+end
+function FF.Stand()
+  local s = FF.db.scans[FF.key]
+  return math.max(D.ts, s and s.ts or 0)
+end
+function FF.History(id)
+  local v = {}
+  for p in (FF.history[id] or ""):gmatch("%d+") do v[#v + 1] = tonumber(p) end
+  return v
+end
+
+-- ---------- Flips ----------
+-- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
+function FF.Flip(id, way, minp)
+  local from, to = way == 2 and FF.neutral or FF.items, way == 3 and FF.neutral or FF.items
+  local b, x = from[id], to[id]
+  if not b or not x or x.sold < 1 then return nil end
+  -- in einem fremden Haus höchstens das dort günstigste Angebot ansetzen
+  local target = from == to and x.target or math.min(x.target, x.minp)
+  local income = FF.Net(target, way == 3 and 0.15 or FF.CUT)
+  minp = minp or b.minp
+  local profit, why = income - minp, nil
+  -- über 300 % Gewinn steckt meist ein einzelner Fantasiepreis dahinter; im Test waren solche Flips ausgeschlossen
+  if profit > minp * 3 then why = "Der Gewinn ist unglaubwürdig hoch. Meist steckt ein einzelnes Fantasie-Angebot dahinter."
+  elseif x.dir == 0 and x.mkt < target * 0.7 then why = "Wird selten verkauft, und der Marktwert liegt weit unter dem üblichen Preis." end
+  return { buy = minp, max = math.floor(income / 1.15), target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why }
+end
+-- Kosten für n Stück aus den Angeboten { {preis, menge}, ... }, billigste zuerst
+function FF.CostFor(offers, n)
+  local sum, got = 0, 0
+  for _, o in ipairs(offers) do
+    local take = math.min(n - got, o[2]); sum, got = sum + take * o[1], got + take
+    if got >= n then break end
+  end
+  return sum, got
+end
+-- sinnvolle Menge: alles unter dem Höchstpreis, aber höchstens ein Zehntel der Tagesverkäufe
+function FF.FlipCount(offers, max, sold, gold)
+  local cap, n = math.max(1, math.floor(sold / 10)), 0
+  for _, o in ipairs(offers) do
+    if o[1] > max then break end
+    local take = math.min(o[2], cap - n, math.floor(gold / o[1]))
+    if take < 1 then break end
+    n, gold = n + take, gold - take * o[1]
+  end
+  return n
+end
+
+-- ---------- Rezepte und Listen ----------
+function FF.Craft(r)
+  local cost = 0
+  for _, x in ipairs(r.reagents) do
+    local i = FF.items[x[1]]
+    if not i then return nil end
+    cost = cost + i.mkt * x[2]
+  end
+  local p = FF.items[r.id]
+  return cost, p and FF.Net(math.min(p.mkt, p.target) * r.qty) - cost or nil
+end
+function FF.BestRecipe(id)
+  local best, bc
+  for _, r in ipairs(FF.byProduct[id] or {}) do
+    local c = FF.Craft(r)
+    if c and (not bc or c / r.qty < bc) then best, bc = r, c / r.qty end
+  end
+  return best
+end
+function FF.ParseList(s)
+  local name, body = (s or ""):match("^%s*FF1|([^|]*)|([%d%*,]*)%s*$")
+  if not name then return nil end
+  local l = { name = name ~= "" and name or "Import", items = {} }
+  for id, n in body:gmatch("(%d+)%*(%d+)") do l.items[#l.items + 1] = { id = tonumber(id), n = tonumber(n) } end
+  return #l.items > 0 and l or nil
+end
+function FF.List() return FF.db.lists[FF.db.cur] end
+function FF.AddItem(id, n)
+  for _, e in ipairs(FF.List().items) do if e.id == id then e.n = e.n + n return end end
+  table.insert(FF.List().items, { id = id, n = n })
+end
+
+-- ---------- Buchhaltung ----------
+-- stock[id] = { n, kosten }: gekaufte, noch nicht verkaufte Ware
+local function addStock(id, n, cost)
+  local s = FF.db.stock[id] or { 0, 0 }
+  s[1], s[2] = s[1] + n, s[2] + cost
+  FF.db.stock[id] = s
+end
+local function log(e)
+  local b = FF.db.book
+  b[#b + 1] = e
+  if #b > 3000 then table.remove(b, 1) end
+end
+function FF.Paid(id)
+  local s = FF.db.stock[id]
+  if s and s[1] > 0 then return s[2] / s[1] end
+  return FF.db.paid[id]
+end
+function FF.Bought(id, n, total, byMail)
+  if byMail then
+    -- im Addon gekaufte Ware ist schon verbucht, ihre Post nicht noch einmal zählen
+    local known = math.min(n, FF.db.pend[id] or 0)
+    FF.db.pend[id] = (FF.db.pend[id] or 0) - known
+    if FF.db.pend[id] <= 0 then FF.db.pend[id] = nil end
+    if known >= n then return end
+    total, n = total * (n - known) / n, n - known
+  else FF.db.pend[id] = (FF.db.pend[id] or 0) + n end
+  total = math.floor(total + 0.5)
+  addStock(id, n, total)
+  FF.db.paid[id] = math.floor(total / n + 0.5)
+  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total })
+end
+function FF.Sold(id, name, n, gross, fee)
+  local e = { t = GetServerTime(), k = "S", id = id, name = name, n = n, sum = gross - fee, fee = fee, cost = 0, own = n }
+  local s = id and FF.db.stock[id]
+  if s and s[1] > 0 then
+    local m = math.min(n, s[1]); local c = math.floor(s[2] * m / s[1] + 0.5)
+    e.cost, e.own = c, n - m
+    s[1], s[2] = s[1] - m, s[2] - c
+    if s[1] <= 0 then FF.db.stock[id] = nil end
+  end
+  log(e)
+end
+-- days = 0: alles. own = Einnahmen aus Ware ohne bekannten Einkauf, zählt nicht als Gewinn
+function FF.Report(days)
+  local now = GetServerTime()
+  local today = date("*t", now); local midnight = time({ year = today.year, month = today.month, day = today.day, hour = 0 })
+  local r = { inn = 0, out = 0, fee = 0, profit = 0, own = 0, days = {}, items = {} }
+  local by = {}
+  for _, e in ipairs(FF.db.book) do
+    local ago = e.t >= midnight and 0 or math.floor((midnight - e.t) / 86400) + 1
+    if days == 0 or ago < days then
+      if e.k == "B" then r.out = r.out + e.sum
+      else
+        local part = (e.n - e.own) / e.n
+        local own, profit = e.sum * (1 - part), e.sum * part - e.cost
+        r.inn, r.fee, r.own, r.profit = r.inn + e.sum + e.fee, r.fee + e.fee, r.own + own, r.profit + profit
+        r.days[ago] = (r.days[ago] or 0) + profit
+        local key = e.id or e.name
+        local x = by[key]
+        if not x then x = { id = e.id, name = e.name, n = 0, cost = 0, profit = 0, own = 0, last = 0 }; by[key] = x; r.items[#r.items + 1] = x end
+        x.n, x.cost, x.profit, x.own, x.last = x.n + e.n, x.cost + e.cost, x.profit + profit, x.own + own, e.t
+      end
+    end
+  end
+  table.sort(r.items, function(a, b) if a.profit == b.profit then return a.own > b.own end return a.profit > b.profit end)
+  return r
+end
+
+-- ---------- Neuigkeiten und Feiertage ----------
+-- D.news: { von, bis, text, { ids } }   D.events: { { "Name", ... }, text, { ids } } (Name = Teil des Titels im Spielkalender)
+FF.calendar = {}
+local function stamp(t) return time({ year = t.year, month = t.month, day = t.monthDay, hour = t.hour or 0, min = t.minute or 0 }) end
+function FF.ReadCalendar()
+  if not C_Calendar or not C_DateAndTime or not C_DateAndTime.GetCurrentCalendarTime then return end
+  if CalendarFrame and CalendarFrame:IsShown() then return end -- den offenen Kalender des Spielers nicht umblättern
+  local now, list, seen = C_DateAndTime.GetCurrentCalendarTime(), {}, {}
+  C_Calendar.SetAbsMonth(now.month, now.year)
+  for m = 0, 2 do
+    local info = C_Calendar.GetMonthInfo(m)
+    for day = m == 0 and now.monthDay or 1, info and info.numDays or 0 do
+      for i = 1, C_Calendar.GetNumDayEvents(m, day) or 0 do
+        local e = C_Calendar.GetDayEvent(m, day, i)
+        if e and e.calendarType == "HOLIDAY" and e.title and e.startTime and e.endTime then
+          local from, to = stamp(e.startTime), stamp(e.endTime)
+          local key = e.title .. from
+          if not seen[key] and to > stamp(now) then
+            seen[key] = true
+            local x = { title = e.title, from = from, to = to, icon = e.iconTexture, ids = {} }
+            for _, k in ipairs(D.events or {}) do
+              for _, word in ipairs(k[1]) do if e.title:lower():find(word:lower(), 1, true) then x.text, x.ids = k[2], k[3] end end
+            end
+            list[#list + 1] = x
+          end
+        end
+      end
+    end
+  end
+  table.sort(list, function(a, b) return a.from < b.from end)
+  FF.calendar = list
+end
+-- Hinweis zu einem Item: laufende Neuigkeit oder Feiertag, der läuft oder in 7 Tagen beginnt
+function FF.Note(id)
+  local now = GetServerTime()
+  for _, n in ipairs(D.news or {}) do
+    if n[1] <= now and now <= n[2] then for _, i in ipairs(n[4]) do if i == id then return "Neuigkeit", n[3] end end end
+  end
+  for _, e in ipairs(FF.calendar) do
+    if e.from - now < 604800 then for _, i in ipairs(e.ids) do if i == id then return e.title, e.text end end end
+  end
+end
+
+-- ---------- Einstellungen ----------
+function FF.Init()
+  FlipFinderDB = FlipFinderDB or {}
+  local db = FlipFinderDB
+  FF.db = db
+  if not db.lists then
+    db.lists = {}
+    for _, p in ipairs(D.presets) do db.lists[#db.lists + 1] = FF.ParseList("FF1|" .. p[1] .. "|" .. p[2]) end
+    db.lists[#db.lists + 1] = { name = "Meine Liste", items = {} }
+  end
+  db.cur = math.min(db.cur or 1, #db.lists)
+  for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7 }) do if db[k] == nil then db[k] = v end end
+  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names" }) do db[k] = db[k] or {} end
+  if db.autoscan == nil then db.autoscan = true end
+  return db
+end
