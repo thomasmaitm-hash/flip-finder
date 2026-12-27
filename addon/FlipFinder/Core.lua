@@ -119,6 +119,60 @@ function FF.FlipCount(offers, max, sold, gold)
   return n
 end
 
+-- ---------- Entzaubern ----------
+-- Klassische Tabelle nach Gegenstandsstufe. Blizzard hat für Forever keine Quoten veröffentlicht, es sind Schätzwerte.
+-- bis Stufe, Staub, min, max, Essenz, min, max, Splitter, Chance Splitter bei Rüstung, bei Waffen
+local GREEN_DE = {
+  { 15, 10940, 1, 2, 10938, 1, 2, nil, 0, 0 },
+  { 20, 10940, 2, 3, 10939, 1, 2, 10978, .05, .05 },
+  { 25, 10940, 4, 6, 10998, 1, 2, 10978, .10, .10 },
+  { 30, 11083, 1, 2, 11082, 1, 2, 11084, .05, .05 },
+  { 35, 11083, 2, 5, 11134, 1, 2, 11138, .05, .05 },
+  { 40, 11137, 1, 2, 11135, 1, 2, 11139, .05, .05 },
+  { 45, 11137, 2, 5, 11174, 1, 2, 11177, .05, .05 },
+  { 50, 11176, 1, 2, 11175, 1, 2, 11178, .05, .05 },
+  { 55, 11176, 2, 5, 16202, 1, 2, 14343, .05, .03 },
+  { 60, 16204, 1, 2, 16203, 1, 2, 14344, .05, .03 },
+  { 999, 16204, 2, 5, 16203, 2, 3, 14344, .05, .03 },
+}
+local BLUE_DE = { { 25, 10978 }, { 30, 11084 }, { 35, 11138 }, { 40, 11139 }, { 45, 11177 }, { 50, 11178 }, { 55, 14343 }, { 999, 14344 } }
+local EPIC_DE = { { 45, 11177, 2, 4 }, { 50, 11178, 2, 4 }, { 55, 14343, 2, 4 }, { 60, 20725, 1, 1 }, { 999, 20725, 1, 2 } }
+local function band(t, level) for _, b in ipairs(t) do if level <= b[1] then return b end end end
+-- mögliche Materialien: { {id, min, max, chance}, ... }, wahrscheinlichstes zuerst
+function FF.Shatter(quality, level, weapon)
+  if quality == 2 then
+    local b = band(GREEN_DE, level)
+    local shard = weapon and b[10] or b[9]
+    local low = b[1] == 15 and .2 or b[1] == 25 and .15 or .2
+    local high = 1 - low - shard
+    if weapon and b[1] >= 55 then low, high = .22, .75 end
+    local dust, ess = { b[2], b[3], b[4], weapon and low or high }, { b[5], b[6], b[7], weapon and high or low }
+    local t = weapon and { ess, dust } or { dust, ess }
+    if b[8] then t[3] = { b[8], 1, 1, shard } end
+    return t
+  elseif quality == 3 then
+    local b = band(BLUE_DE, level)
+    if level > 55 then return { { b[2], 1, 1, .995 }, { 20725, 1, 1, .005 } } end
+    return { { b[2], 1, 1, 1 } }
+  elseif quality == 4 then
+    local b = band(EPIC_DE, level); return { { b[2], b[3], b[4], 1 } }
+  end
+end
+-- mittlerer Erlös nach Gebühr und das wahrscheinlichste Material; nil, wenn es nichts zu entzaubern gibt
+function FF.Disenchant(item)
+  local _, _, quality, level, _, _, _, _, slot, _, _, class, sub = C_Item.GetItemInfo(item)
+  if not level or level < 1 or not (class == 2 and sub ~= 20 or class == 4) then return nil end
+  if not slot or slot == "" or slot == "INVTYPE_NON_EQUIP_IGNORE" or slot == "INVTYPE_BODY" or slot == "INVTYPE_TABARD" then return nil end
+  local t = FF.Shatter(quality, level, class == 2)
+  if not t then return nil end
+  local sum = 0
+  for _, m in ipairs(t) do
+    local x = FF.items[m[1]]
+    if x then sum = sum + FF.Net(math.min(x.mkt, x.target)) * (m[2] + m[3]) / 2 * m[4] elseif m[4] > .1 then return nil end
+  end
+  return math.floor(sum), t[1]
+end
+
 -- ---------- Rezepte und Listen ----------
 function FF.Craft(r)
   local cost = 0

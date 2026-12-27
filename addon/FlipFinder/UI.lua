@@ -1147,12 +1147,21 @@ for n in pairs(E) do f:RegisterEvent(n) end
 f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e](...) end end)
 
 -- Alle Daten an jedem Item, auch fern vom Auktionshaus: Taschen, Bank, Beute, Berufe, Links im Chat
-local function addInfo(tt, id)
-  local x = id and db and FF.items and FF.items[id]
-  if not x then return false end
+local function addInfo(tt, id, link)
+  if not id or not db or not FF.items then return false end
+  local x = FF.items[id]
+  local ench, mat = FF.Disenchant(link or id)
+  if not x and not ench then return false end
   local function row(l, v, c) c = c or WHITE; tt:AddDoubleLine(l, v, SOFT[1], SOFT[2], SOFT[3], c[1], c[2], c[3]) end
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
+  if ench then
+    local sale = x and FF.Net(math.min(x.mkt, x.target)) or 0
+    row("Entzaubern bringt etwa", M(ench), ench > sale and GOLD or WHITE)
+    row("Meist", (mat[2] == mat[3] and mat[2] or mat[2] .. "-" .. mat[3]) .. "x " .. (itemName(mat[1]) or "lädt …") .. " (" .. math.floor(mat[4] * 100 + 0.5) .. " %)", GREY)
+    if x and x.sold > 0 then row("Besser", ench > sale and "entzaubern" or "verkaufen", ench > sale and GOLD or GREEN) end
+  end
+  if not x then return true end
   row("Marktwert", M(x.mkt)); row("Günstigstes Angebot", M(x.minp))
   local fl = FF.Flip(id, 1)
   if fl then
@@ -1171,7 +1180,9 @@ TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, 
   if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
   local id = d and d.id
   if issecretvalue and issecretvalue(id) then return end
-  addInfo(tt, id)
+  local link = d and d.hyperlink
+  if issecretvalue and issecretvalue(link) then link = nil end
+  addInfo(tt, id, link)
 end)
 -- Lootfenster und Würfelfenster: Fehlen die Zeilen dort, kommen sie über den Link des Items dazu
 local function hasInfo(tt)
@@ -1186,7 +1197,7 @@ local function fromLink(getLink)
   return function(tt, slot)
     local link = slot and getLink(slot)
     local id = link and tonumber(link:match("item:(%d+)"))
-    if id and not hasInfo(tt) and addInfo(tt, id) then tt:Show() end
+    if id and not hasInfo(tt) and addInfo(tt, id, link) then tt:Show() end
   end
 end
 if GameTooltip.SetLootItem then hooksecurefunc(GameTooltip, "SetLootItem", fromLink(GetLootSlotLink)) end
