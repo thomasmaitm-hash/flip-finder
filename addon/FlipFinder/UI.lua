@@ -334,8 +334,17 @@ local function openAH()
   setButton(1, atAH and "Preis wird geprüft …" or "Nur im Auktionshaus möglich", nil, false)
 end
 
+-- Eigene Menge merken. Fern vom Auktionshaus ändert sie auf der Einkaufsliste die Zahl, die dort steht;
+-- am Auktionshaus gilt sie für diesen Kauf, der Rest bleibt auf der Liste.
+function FF.OwnQty()
+  if not sel then return end
+  sel.own = true
+  if tab ~= "buy" or atAH or sel.found or not sel.index or qtyBox:GetText() == "" then return end
+  local e = FF.List().items[sel.index]
+  if e and e.id == sel.id and e.n ~= qty() then e.n = qty(); refresh() end
+end
 -- Mengenwahl beim Kaufen: weniger, mehr, Vorschlag übernehmen
-local function setQty(n) if stage and stage.sent then return end cancelQuote(); qtyBox:SetText(tostring(math.max(1, math.min(99999, n)))); if sel then sel.own = true end detail() end
+local function setQty(n) if stage and stage.sent then return end cancelQuote(); qtyBox:SetText(tostring(math.max(1, math.min(99999, n)))); FF.OwnQty(); detail() end
 minus = flat(inp, 34, 34, 17, { 0.165, 0.18, 0.205 }, WHITE, function() setQty(qty() - 1) end); minus:SetPoint("BOTTOMLEFT", 0, 0); minus.label:SetText("-")
 plus = flat(inp, 34, 34, 17, { 0.165, 0.18, 0.205 }, WHITE, function() setQty(qty() + 1) end); plus:SetPoint("BOTTOMLEFT", 106, 0); plus.label:SetText("+")
 hint = flat(inp, 132, 34, 13, { 0.165, 0.18, 0.205 }, { 0.83, 0.84, 0.86 }, function() if tip then setQty(tip) end end); hint:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -372,7 +381,7 @@ body = function()
     if t then FF.make:SetText("Herstellen kostet " .. t); color(FF.make, cheap and GREEN or GREY) end
   end
   local tall = tab == "chart"
-  local height = tall and 170 or (tab == "sell" or tab == "buy" or tab == "tips" or tab == "flips") and 60 or 90
+  local height = tall and 140 or (tab == "sell" or tab == "buy" or tab == "tips" or tab == "flips") and 60 or 90
   local dir = x and FF.DIR[x.dir]
   local ok, ch = drawLine(not d.no and d.id or nil, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
   if ok then
@@ -401,23 +410,29 @@ local function noteBox(d, x, selling)
   else setBox(dir[2] < 0 and "Warten kann sich lohnen" or "Besser heute kaufen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good") end
 end
 
-local function listButton(i, d) setButton(i, "Auf die Einkaufsliste", function() FF.AddItem(d.id, 1); say((itemName(d.id) or "Das Item") .. " steht auf „" .. FF.Home().name .. "“.") end) end
+-- Mengenfeld zum Kaufen; immer da, auch solange der Preis noch geladen wird
+function FF.ShowQty()
+  inpOn = true; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
+end
+local function listButton(i, d) setButton(i, "Auf die Einkaufsliste", function() local n = qty(); FF.AddItem(d.id, n); say(n .. "x " .. (itemName(d.id) or "Das Item") .. " steht auf „" .. FF.Home().name .. "“.") end) end
 -- gemeinsamer Kaufknopf; max = höchster sinnvoller Stückpreis oder nil
 local function buyButton(d, max)
+  FF.ShowQty()
   if not atAH or not live then openAH() return end
   local o = live.offers[1]
   if not o then setButton(1, "Gerade kein Angebot", nil, false) return end
   if max and o[1] > max and tab == "buy" then setButton(1, "Zu teuer geworden, weg damit", function() tremove(FF.List().items, d.index); nextRow() end) return end
   if max and o[1] > max then setButton(1, "Zu teuer geworden, weiter", function() done[d.key] = GetTime(); nextRow() end) return end
-  local n = live.commodity and qty() or 1
-  inpOn = live.commodity; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
+  local want = qty()
+  -- Ausrüstung liegt einzeln im Auktionshaus: ein Klick kauft ein Stück, die Menge zählt herunter
+  local n = live.commodity and want or 1
   local sum, got = FF.CostFor(live.offers, n)
   if stage then
     if stage.ask then setButton(1, "Bestätigen: " .. stage.n .. "x für " .. M(stage.total), FF.Confirm)
     else setButton(1, "Wird gekauft …", nil, false) end
-  elseif got < n then setButton(1, "Nur " .. got .. " im Angebot", nil, false)
+  elseif got < n then setButton(1, "Nur " .. got .. " im Angebot, übernehmen", function() setQty(got) end)
   elseif sum > GetMoney() then setButton(1, "Dafür fehlt dir Gold", nil, false)
-  else setButton(1, n .. "x kaufen für " .. M(sum), function() FF.Buy(n, sum) end) end
+  else setButton(1, (want > n and "1 von " .. want .. " kaufen für " or n .. "x kaufen für ") .. M(sum), function() FF.Buy(n, sum) end) end
 end
 
 -- Wie viel davon gerade im Auktionshaus liegt; die Zahl des Spiels ist frischer als die der Preisquelle
@@ -486,10 +501,10 @@ function D_.buy(d, x)
   buyButton(d, d.max)
   setButton(2, "Von der Liste entfernen", function() tremove(FF.List().items, d.index); nextRow() end)
   local r = FF.BestRecipe(d.id)
-  if r and not d.max and not (live and live.commodity) then setButton(3, "Lieber die Zutaten kaufen", function()
+  if r and not d.max then inp:SetPoint("BOTTOMLEFT", 22, 160); setButton(3, "Lieber die Zutaten kaufen", function()
     tremove(FF.List().items, d.index)
     if FF.List().build and #FF.List().items == 0 then FF.RemoveList(db.cur) end
-    if not FF.Build(r, d.n, itemName(d.id) or "Item") then say("Du hast schon alles Material dafür.") end
+    if not FF.Build(r, d.own and qty() or d.n, itemName(d.id) or "Item") then say("Du hast schon alles Material dafür.") end
     sel, live = nil, nil; refresh(true)
   end) end
 end
@@ -546,7 +561,7 @@ function D_.chart(d, x)
   setLines(t)
   local nt, nb = FF.Note(d.id)
   if dir then setBox("Prognose: " .. w, dir[3] .. (nt and "\n" .. nt .. ": " .. nb or ""), dir[2] < 0 and "bad" or dir[2] > 0 and "good" or "info") elseif nt then setBox(nt, nb, "info") end
-  listButton(2, d)
+  FF.ShowQty(); listButton(2, d)
 end
 function D_.book()
   local r = FF.report
@@ -720,6 +735,7 @@ local function bought()
   FF.Bought(id, n, stage.total)
   say(n .. "x " .. (itemName(id) or "Ware") .. " für " .. M(stage.total) .. " gekauft. Die Ware kommt per Post.")
   stage = nil
+  if single and (tab ~= "buy" or sel.found) then qtyBox:SetText(tostring(math.max(1, qty() - n))) end
   if sel.found then query(); render(); detail() return end
   if tab == "buy" then
     local l = FF.List().items
@@ -744,7 +760,7 @@ function FF.Post()
   stage = again and { post = true } or { post = true, wait = true }
   detail()
 end
-local function edited(e, user) if user then if e == qtyBox and sel then sel.own = true end if stage and not stage.wait then cancelQuote() end detail() end end
+local function edited(e, user) if user then if stage and stage.sent then return end if stage and not stage.wait then cancelQuote() end if e == qtyBox then FF.OwnQty() end detail() end end
 qtyBox:SetScript("OnTextChanged", edited); priceBox:SetScript("OnTextChanged", edited)
 
 -- ---------- Inhalte der Bereiche ----------
