@@ -1,0 +1,12 @@
+# Termine für die Einkaufshinweise. Felder: Beginn|Ende|Name|Quelle des Termins|Item-ID=Faktor,...
+# Faktor = Preis zum Start geteilt durch den normalen Preis danach, in den Kursen gemessen. Leer = keine lohnende Ware bekannt.
+# "Regel" = Montag nach dem ersten Freitag im Monat. Offizielle Termine von Blizzard gibt es nicht, vor jedem Hinweis neu prüfen.
+2026-12-07|2026-12-13|Dunkelmond-Jahrmarkt|gelaufen|
+2026-12-15|2027-01-02|Winterhauch|gelaufen|
+2027-01-04|2027-01-10|Dunkelmond-Jahrmarkt|Spielkalender|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
+2027-02-02|2027-02-16|Mondfest|Spielkalender|
+2027-02-08|2027-02-14|Dunkelmond-Jahrmarkt|Spielkalender|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
+2027-02-11|2027-02-16|Liebe liegt in der Luft|Spielkalender, Ende unsicher|
+2027-03-08|2027-03-14|Dunkelmond-Jahrmarkt|Spielkalender|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
+2027-03-29|2027-04-04|Nobelgarten|Spielkalender, Ende unsicher|
+2027-04-05|2027-04-11|Dunkelmond-Jahrmarkt|Regel|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
