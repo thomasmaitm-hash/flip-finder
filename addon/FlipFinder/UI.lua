@@ -367,7 +367,7 @@ body = function()
   local x = d.x or d.id and FF.items[d.id]
   dSub:SetText(x and ((d.no and "Alle Varianten: " or "") .. x.sold .. " Verkäufe pro Tag") or "Keine Verkaufsdaten")
   local tall = tab == "chart"
-  local height = tall and 170 or (tab == "sell" or tab == "buy" or tab == "tips") and 60 or 90
+  local height = tall and 170 or (tab == "sell" or tab == "buy" or tab == "tips" or tab == "flips") and 60 or 90
   local dir = x and FF.DIR[x.dir]
   local ok, ch = drawLine(not d.no and d.id or nil, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
   if ok then
@@ -405,10 +405,22 @@ local function buyButton(d, max)
   else setButton(1, n .. "x kaufen für " .. M(sum), function() FF.Buy(n, sum) end) end
 end
 
+-- Wie viel davon gerade im Auktionshaus liegt; die Zahl des Spiels ist frischer als die der Preisquelle
+function FF.StockLine(x)
+  local n = x and x.qty
+  if live and sel and sel.itemKey then
+    local now = live.commodity and AH.GetCommoditySearchResultsQuantity(sel.id) or not live.commodity and AH.GetItemSearchResultsQuantity(sel.itemKey)
+    if now and now > 0 then n = now end
+  end
+  if not n then return { "Im Auktionshaus", "–", GREY } end
+  local s, k = tostring(n), 1
+  while k > 0 do s, k = s:gsub("^(%d+)(%d%d%d)", "%1.%2") end
+  return { "Im Auktionshaus", s .. " Stück" }
+end
 function D_.tips(d, x)
   local c = d.tip
   local buy = live and live.offers[1] and live.offers[1][1] or x and x.minp or c.buy
-  setLines({ { "Jetzt im Angebot ab", M(buy) }, { "Höchstens zahlen", M(c.max) }, { "Verkaufen für", M(c.target) }, { "Verkaufen", c.sell }, { "Gewinn pro Stück", M(FF.Net(c.target) - buy), GOLD } })
+  setLines({ { "Jetzt im Angebot ab", M(buy) }, { "Höchstens zahlen", M(c.max) }, FF.StockLine(x), { "Verkaufen für", M(c.target) .. " (" .. c.sell .. ")" }, { "Gewinn pro Stück", M(FF.Net(c.target) - buy), GOLD } })
   setBox("Warum: " .. c.why, c.body, "good")
   buyButton(d, c.max)
   setButton(2, #FF.tips == 1 and "Als Einkaufsreiter" or "Alle " .. #FF.tips .. " als Einkaufsreiter", function() cancelQuote(); FF.TipList(FF.tips); tab, offset, sel, live = "buy", 0, nil, nil; refresh(true) end)
@@ -416,7 +428,7 @@ end
 function D_.variant(d)
   local fl = FF.Flip(d.id, 1, nil, d.x)
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(d.x), { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
   setBox(fl.risky and "Riskant" or "Grün mit Zusatz", (fl.risky and "Der Marktwert liegt weit unter dem üblichen Preis. " or "") .. "Die Verkaufszahlen gelten für alle Varianten zusammen. Genau diese verkauft sich seltener.", not fl.risky and "info" or nil)
   setButton(1, atAH and "Im Auktionshaus suchen" or "Nur im Auktionshaus möglich", function()
     local name = itemName(d.id)
@@ -427,7 +439,7 @@ function D_.flips(d, x)
   if d.no then D_.variant(d) return end
   local fl = FF.Flip(d.id, db.way, live and live.offers[1] and live.offers[1][1])
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
   if fl.risky then setBox("Riskant", fl.why) else
     local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
   end
@@ -452,7 +464,7 @@ end
 function D_.buy(d, x)
   if d.found then D_.found(d) return end
   local o = live and live.offers[1]
-  setLines({ { "Noch zu kaufen", d.n .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Günstigstes Angebot", o and M(o[1]) or x and M(x.minp) or "–" }, { d.max and "Höchstens zahlen" or "Marktwert", d.max and M(d.max) or x and M(x.mkt) or "–" } })
+  setLines({ { "Noch zu kaufen", d.n .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Günstigstes Angebot", o and M(o[1]) or x and M(x.minp) or "–" }, { d.max and "Höchstens zahlen" or "Marktwert", d.max and M(d.max) or x and M(x.mkt) or "–" }, d.max and FF.StockLine(x) or nil })
   local sum, got = 0, 0
   if live then sum, got = FF.CostFor(live.offers, qty()) end
   if x and got > 0 and sum / got > x.mkt * 1.2 then setBox("Teurer als sonst", "Üblich sind " .. M(x.mkt) .. " pro Stück.") else noteBox(d, x) end

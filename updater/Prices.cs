@@ -80,7 +80,7 @@ public static class Prices {
         ts = Math.Max(ts, Num(d["ts"]));
         var f = Arr(d["fields"]).Select(x => (string)x).ToList();
         int id = f.IndexOf("id"), bk = f.IndexOf("bkey"), sf = f.IndexOf("sfx"), mi = f.IndexOf("minp"), mk = f.IndexOf("mkt"), me = f.IndexOf("med"),
-            so = f.IndexOf("sold_per_day"), av = f.IndexOf("avg_sale"), cl = f.IndexOf("cls"), qu = f.IndexOf("q");
+            so = f.IndexOf("sold_per_day"), av = f.IndexOf("avg_sale"), cl = f.IndexOf("cls"), qu = f.IndexOf("q"), qt = f.IndexOf("qty");
         var good = new Dictionary<long, Row>(); var thin = new SortedDictionary<long, List<string>>();
         foreach (var o in Arr(d["rows"])) {
           var r = Arr(o); long i = (long)Num(r[id]);
@@ -93,11 +93,11 @@ public static class Prices {
             if (fac == "neutral" || no == null || !Regex.IsMatch(no, "^[0-9]{1,7}$")) continue;
             if (!thin.ContainsKey(i)) thin[i] = new List<string>();
             if (variant && r[sf] is string) names[no] = (string)r[sf];
-            thin[i].Add(no + ":" + S(Num(r[mi])) + ":" + S(Num(r[mk])) + ":" + S(med));
+            thin[i].Add(no + ":" + S(Num(r[mi])) + ":" + S(Num(r[mk])) + ":" + S(med) + ":" + S(Num(r[qt])));
             if (avg > 0) sales[i] = i.ToString(Inv) + ":" + sold.ToString("0.#", Inv) + ":" + S(avg);
             continue;
           }
-          good[i] = new Row { Min = Num(r[mi]), Mkt = Num(r[mk]), Target = avg > 0 ? Math.Min(med, avg) : med, Sold = sold };
+          good[i] = new Row { Min = Num(r[mi]), Mkt = Num(r[mk]), Target = avg > 0 ? Math.Min(med, avg) : med, Sold = sold, Qty = Num(r[qt]) };
         }
         total += good.Count; keys.Add(key); rows[key] = good;
         if (fac == "neutral") continue;
@@ -110,7 +110,7 @@ public static class Prices {
     // Ein kaputtes Modell darf die Preise nicht aufhalten
     int forecasts = 0; string trouble = "";
     try { forecasts = Forecast.Run(modelFile, rows, hist, info, days); } catch (Exception e) { trouble = " (Prognosen fehlen: " + e.Message + ")"; }
-    var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi)))) + "\"").ToList();
+    var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi), S(p.Value.Qty)))) + "\"").ToList();
     var history = hist.Select(p => "[\"" + p.Key + "\"]=\"" + string.Join(";", p.Value.Where(x => rows[p.Key].ContainsKey(long.Parse(x.Key, Inv))).Select(x => {
       var v = Arr(x.Value).Skip(Math.Max(0, Arr(x.Value).Length - 30)).ToArray(); return x.Key + ":" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[1])))) + "/" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[3])))); })) + "\"").ToList();
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
@@ -124,7 +124,7 @@ public static class Prices {
   }
 }
 
-public class Row { public double Min, Mkt, Target, Sold, Cls, Quality, Lo, Hi; public int Dir; }
+public class Row { public double Min, Mkt, Target, Sold, Qty, Cls, Quality, Lo, Hi; public int Dir; }
 
 // Prognose: Merkmale aus dem Preisverlauf, dann Entscheidungsbäume aus model.txt (angelernt mit modell/train.py)
 public static class Forecast {

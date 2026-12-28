@@ -43,8 +43,8 @@ FF.DIR = {
 -- ---------- Preise laden ----------
 local function readHouse(key)
   local h = {}
-  for id, minp, mkt, target, sold, dir, lo, hi in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+)") do
-    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi) }
+  for id, minp, mkt, target, sold, dir, lo, hi, qty in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+):?(%d*)") do
+    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi), qty = tonumber(qty) }
   end
   -- der eigene Scan aus dem Spiel ist frischer als die mitgelieferten Preise
   local s = FF.db and FF.db.scans[key]
@@ -207,9 +207,9 @@ function FF.Variants()
   for id, list in (D.variants and D.variants[FF.key] or ""):gmatch(";(%d+)=([%d:,]+)") do
     local s, all = sales[id], {}
     if s and s[1] >= 1 then
-      for no, minp, mkt, med in list:gmatch("(%d+):(%d+):(%d+):(%d+)") do
+      for no, minp, mkt, med, qty in list:gmatch("(%d+):(%d+):(%d+):(%d+):?(%d*)") do
         if no ~= "0" then all[#all + 1] = { id = tonumber(id), no = no, link = ("item:%s::::::::%d::::1:%s"):format(id, UnitLevel("player") or 1, no),
-          x = { minp = tonumber(minp), mkt = tonumber(mkt), target = math.min(tonumber(med), s[2]), sold = math.floor(s[1] + 0.5), dir = 0, lo = 0, hi = 0, rare = true } } end
+          x = { minp = tonumber(minp), mkt = tonumber(mkt), target = math.min(tonumber(med), s[2]), sold = math.floor(s[1] + 0.5), dir = 0, lo = 0, hi = 0, rare = true, qty = tonumber(qty) } } end
       end
       for _, v in ipairs(all) do v.each = s[1] / #all; variants[#variants + 1] = v end
     end
@@ -242,7 +242,7 @@ function FF.Tips(money, skip)
       end
     end
     if not c and x.dir >= 3 and x.sold >= 20 then
-      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = x.target, max = math.floor(FF.Net(x.target) / FACTOR), sell = "in 1 bis 2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
+      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = x.target, max = math.floor(FF.Net(x.target) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
     end
     if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
       c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp
