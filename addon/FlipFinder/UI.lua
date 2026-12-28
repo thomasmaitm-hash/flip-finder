@@ -175,37 +175,87 @@ end)
 local chart = CreateFrame("Frame", nil, info); chart:SetSize(284, 100); chart:SetPoint("TOPLEFT", 22, -86)
 local capL, capR = text(info, 12, GREY), text(info, 12, GREY, "RIGHT")
 capL:SetPoint("TOPLEFT", chart, "BOTTOMLEFT", 0, -6); capR:SetPoint("TOPRIGHT", chart, "BOTTOMRIGHT", 0, -6)
-local lines, bands, bars, barText = {}, {}, {}, {}
-local function clearChart() for _, t in ipairs({ lines, bands, bars, barText }) do for _, x in ipairs(t) do x:Hide() end end capL:SetText(""); capR:SetText("") end
--- eine Linie; fan = { tief, hoch } ergibt einen Fächer für die nächsten 3 Tage
-local function drawLine(v, H, fan)
-  clearChart(); chart:SetHeight(H)
-  local hi, lo, first, last, n = 0, math.huge, nil, nil, 0
-  for _, p in ipairs(v) do if p > 0 then hi, lo, n = math.max(hi, p), math.min(lo, p), n + 1; first = first or p; last = p end end
-  if n < 2 then capL:SetText("Kein Verlauf vorhanden") return false end
-  if fan then hi, lo = math.max(hi, fan[2]), math.min(lo, fan[1]) end
-  local W, k = fan and 258 or 284, 0
-  local function Y(p) return hi > lo and 2 + (p - lo) / (hi - lo) * (H - 4) or H / 2 end
-  local px, py
-  for i, p in ipairs(v) do
-    if p > 0 then
-      local x, y = (i - 1) / (#v - 1) * W, Y(p)
-      if px then
-        k = k + 1
-        local l = lines[k] or chart:CreateLine(nil, "ARTWORK"); lines[k] = l
-        l:SetThickness(2); l:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1); l:SetStartPoint("BOTTOMLEFT", chart, px, py); l:SetEndPoint("BOTTOMLEFT", chart, x, y); l:Show()
+local function axis(c)
+  if c >= 1000000 then return math.floor(c / 10000 + 0.5) .. "g" elseif c >= 10000 then return (("%.1fg"):format(c / 10000):gsub("%.", ",")) end
+  return c >= 100 and math.floor(c / 100 + 0.5) .. "s" or math.floor(c + 0.5) .. "c"
+end
+-- Graph mit Fläche, Preisen am Rand und grauen Balken für die angebotene Menge; im Fenster und an den Items derselbe
+local function newGraph(p)
+  local g, pool, used = {}, {}, {}
+  local function get(kind, make)
+    pool[kind] = pool[kind] or {}
+    local n = (used[kind] or 0) + 1; used[kind] = n
+    local o = pool[kind][n] or make(); pool[kind][n] = o; o:Show()
+    return o
+  end
+  local function rect(kind, c, a, layer, x, y, w, h)
+    local r = get(kind, function() return fill(p, c, a, layer) end)
+    r:SetColorTexture(c[1], c[2], c[3], a); r:ClearAllPoints(); r:SetPoint("BOTTOMLEFT", x, y); r:SetSize(math.max(1, w), math.max(1, h))
+  end
+  local function label(s, align, x, y)
+    local l = get(align, function() return text(p, 11, GREY, align) end)
+    l:ClearAllPoints(); l:SetPoint(align == "CENTER" and "BOTTOM" or "BOTTOM" .. align, p, "BOTTOMLEFT", x, y); l:SetText(s)
+  end
+  function g.clear() used = {}; for _, k in pairs(pool) do for _, o in ipairs(k) do o:Hide() end end end
+  -- fan = { tief, hoch, farbe } ergibt einen Fächer für die nächsten 3 Tage; dates schreibt das Datum darunter
+  function g.draw(v, q, W, H, fan, dates)
+    g.clear()
+    local hi, lo, most, first, last, n = 0, math.huge, 0, nil, nil, 0
+    for _, c in ipairs(v) do if c > 0 then hi, lo, n = math.max(hi, c), math.min(lo, c), n + 1; first = first or c; last = c end end
+    if n < 2 then return false end
+    if fan then hi, lo = math.max(hi, fan[2]), math.min(lo, fan[1]) end
+    for _, s in ipairs(q) do most = math.max(most, s) end
+    local right = W - 42
+    local w = right - (fan and 26 or 0)
+    local foot = dates and 15 or 0
+    local stock = most > 0 and math.floor(H * 0.17) or 0
+    local base, top = foot + (stock > 0 and stock + 6 or 6), H - 7
+    if hi == lo then hi, lo = hi * 1.1, lo * 0.9 end
+    local function X(i) return 3 + (i - 1) / (#v - 1) * (w - 6) end
+    local function Y(c) return base + 3 + (c - lo) / (hi - lo) * (top - base - 3) end
+    for k = 0, 2 do
+      local c = lo + (hi - lo) * k / 2
+      rect("grid", { 0.24, 0.26, 0.29 }, 1, "BACKGROUND", 0, Y(c), right, 1); label(axis(c), "LEFT", right + 5, Y(c) - 5)
+    end
+    local px, py, col
+    for i, c in ipairs(v) do
+      if c > 0 then
+        local x, y = X(i), Y(c)
+        if px then
+          -- ganze Pixel, sonst entstehen Streifen
+          while col < x do rect("area", GOLD, 0.16, "BORDER", col, base, 2, py + (y - py) * math.max(0, col - px) / (x - px) - base); col = col + 2 end
+          local l = get("line", function() return p:CreateLine(nil, "ARTWORK") end)
+          l:SetThickness(2); l:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1); l:SetStartPoint("BOTTOMLEFT", p, px, py); l:SetEndPoint("BOTTOMLEFT", p, x, y)
+        end
+        px, py = x, y; col = col or math.floor(x)
       end
-      px, py = x, y
+      if stock > 0 and (q[i] or 0) > 0 then rect("stock", { 0.36, 0.39, 0.44 }, 1, "ARTWORK", X(i) - 2.5, foot, 5, q[i] / most * stock) end
     end
-  end
-  if fan then
-    for i = 1, 13 do
-      local b = bands[i] or fill(chart, WHITE, 1, "BORDER"); bands[i] = b
-      local s = i / 13; local a, z = Y(last + (fan[1] - last) * s), Y(last + (fan[2] - last) * s)
-      b:SetColorTexture(fan[3][1], fan[3][2], fan[3][3], 0.35); b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT", W + (i - 1) * 2, a); b:SetSize(2, math.max(1, z - a)); b:Show()
+    rect("dot", GOLD, 1, "OVERLAY", px - 3, py - 3, 6, 6)
+    if fan then
+      for i = 1, 13 do
+        local s = i / 13
+        local a, z = Y(last + (fan[1] - last) * s), Y(last + (fan[2] - last) * s)
+        rect("fan", fan[3], 0.35, "BORDER", w - 3 + (i - 1) * 2, a, 2, z - a)
+      end
     end
+    if dates then
+      local function day(i) return date("!%d.%m.", D.ts - (#v - i) * 86400) end
+      label(day(1), "LEFT", 0, 0); label(day(math.floor(#v / 2)), "CENTER", X(math.floor(#v / 2)), 0); label(day(#v), "RIGHT", w, 0)
+    end
+    return true, (last / first - 1) * 100
   end
-  return true, (last / first - 1) * 100
+  return g
+end
+local graph, bars, barText = newGraph(chart), {}, {}
+local function clearChart() graph.clear(); for _, t in ipairs({ bars, barText }) do for _, x in ipairs(t) do x:Hide() end end capL:SetText(""); capR:SetText("") end
+local function drawLine(id, H, fan)
+  clearChart(); chart:SetHeight(H)
+  local v, q = {}, {}
+  if id then v, q = FF.History(id) end
+  local ok, ch = graph.draw(v, q, 284, H, fan)
+  if not ok then capL:SetText("Kein Verlauf vorhanden") end
+  return ok, ch
 end
 local function drawBars(days, n)
   clearChart(); chart:SetHeight(120)
@@ -307,9 +357,9 @@ body = function()
   local tall = tab == "chart"
   local height = tall and 170 or (tab == "sell" or tab == "buy") and 60 or 90
   local dir = x and FF.DIR[x.dir]
-  local ok, ch = drawLine(d.id and FF.History(d.id) or {}, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
+  local ok, ch = drawLine(d.id, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
   if ok then
-    capL:SetText(tall and "vor 30 Tagen" or "Marktwert, 30 Tage")
+    capL:SetText(tall and "vor 30 Tagen" or "Marktwert, 30 Tage. Grau: Menge")
     capR:SetText(tall and "heute, dann 3 Tage Prognose" or ("%+.0f %%"):format(ch):gsub("%-", "−"))
   end
   yPos = -86 - height - 26
@@ -422,7 +472,7 @@ function D_.chart(d, x)
   for i = math.max(1, #v - 6), #v do if v[i] > 0 then s, n = s + v[i], n + 1 end end
   local dir = x and FF.DIR[x.dir]; local w, c = word(x)
   local t = { { "Heute", x and M(x.mkt) or "–" }, { "Schnitt über 7 Tage", n > 0 and M(s / n) or "–" } }
-  if dir then t[3] = { "In 3 Tagen etwa", M(x.lo) .. " bis " .. M(x.hi), c } end
+  if dir then t[3] = { "In 3 Tagen", M(x.lo) .. " bis " .. M(x.hi), c } end
   setLines(t)
   local nt, nb = FF.Note(d.id)
   if dir then setBox("Prognose: " .. w, dir[3] .. (nt and "\n" .. nt .. ": " .. nb or ""), dir[2] < 0 and "bad" or dir[2] > 0 and "good" or "info") elseif nt then setBox(nt, nb, "info") end
@@ -1225,6 +1275,42 @@ for n in pairs(E) do f:RegisterEvent(n) end
 f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e](...) end end)
 
 -- Alle Daten an jedem Item, auch fern vom Auktionshaus: Taschen, Bank, Beute, Berufe, Links im Chat
+-- Der Graph sitzt in leeren Zeilen des Tooltips, damit der Rahmen von selbst mitwächst
+local tipGraphs, TIP_H = {}, 104
+local function hideGraph(tt) local h = tipGraphs[tt]; if h then h:Hide() end end
+local function addGraph(tt, id)
+  if not FF.history[id] then return end
+  local v, q = FF.History(id)
+  local n = 0
+  for _, c in ipairs(v) do if c > 0 then n = n + 1 end end
+  local name = tt:GetName()
+  if n < 2 or not name then return end
+  local h = tipGraphs[tt]
+  if not h then
+    h = CreateFrame("Frame", nil, tt); tipGraphs[tt] = h; h.graph = newGraph(h)
+    if tt:HasScript("OnTooltipCleared") then tt:HookScript("OnTooltipCleared", hideGraph) end
+    tt:HookScript("OnHide", hideGraph)
+    -- die Breite steht erst fest, wenn der Tooltip fertig ist
+    h:SetScript("OnUpdate", function(self)
+      local w = tt:GetWidth()
+      if issecretvalue and issecretvalue(w) then w = 260 end
+      w = math.floor(math.max(210, math.min(w - 20, 420)))
+      if self.drawn == self.want and self.w == w then return end
+      self.drawn, self.w = self.want, w
+      self:SetSize(w, TIP_H); self.graph.draw(self.v, self.q, w, TIP_H, nil, true)
+    end)
+  end
+  tt:AddLine("Marktwert, 30 Tage. Grau: angebotene Menge", GREY[1], GREY[2], GREY[3])
+  tt:AddLine(" ")
+  local at = tt:NumLines()
+  local line = _G[name .. "TextLeft" .. at]
+  if not line then return end
+  local size = line:GetStringHeight()
+  if issecretvalue and issecretvalue(size) or not size or size < 8 then size = 12 end
+  for _ = 2, math.ceil((TIP_H + 4) / (size + 2)) do tt:AddLine(" ") end
+  h.v, h.q, h.want = v, q, FF.key .. id .. ":" .. FF.Stand()
+  h:ClearAllPoints(); h:SetPoint("TOPLEFT", line, "TOPLEFT", 0, -2); h:SetSize(h.w or 210, TIP_H); h:Show()
+end
 -- Gebundene Items lassen sich nicht verkaufen, dort steht nur der Entzauberungswert
 local BOUND = {}
 for _, k in ipairs({ "ITEM_SOULBOUND", "ITEM_BIND_ON_PICKUP", "ITEM_BIND_QUEST", "ITEM_ACCOUNTBOUND", "ITEM_BIND_TO_ACCOUNT", "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_TO_BNETACCOUNT" }) do if _G[k] then BOUND[_G[k]] = true end end
@@ -1278,6 +1364,7 @@ local function addInfo(tt, id, link)
   local paid = FF.Paid(id); if paid then row("Du hast bezahlt", M(paid)) end
   local r = FF.BestRecipe(id); if r then row("Material zum Herstellen", M(FF.Craft(r) / r.qty)) end
   local nt, nb = FF.Note(id); if nt then tt:AddLine(nt .. ": " .. nb, PEACH[1], PEACH[2], PEACH[3], true) end
+  if not known then addGraph(tt, id) end
   return true
 end
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, d)

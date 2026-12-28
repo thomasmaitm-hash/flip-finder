@@ -58,7 +58,7 @@ local function readHouse(key)
 end
 function FF.Load(key)
   FF.key, FF.items, FF.neutral, FF.history, FF.low = key, readHouse(key), readHouse(key:sub(1, 1) .. "-neutral"), {}, {}
-  for id, v in (D.history[key] or ""):gmatch("(%d+):([%d,]+)") do FF.history[tonumber(id)] = v end
+  for id, v in (D.history[key] or ""):gmatch("(%d+):([%d,/]+)") do FF.history[tonumber(id)] = v end
   local s = FF.db and FF.db.scans[key]
   if s and s.ts > D.ts then for id, p in s.data:gmatch("(%d+):(%d+)") do FF.low[tonumber(id)] = tonumber(p) end end
   if not FF.recipes then
@@ -76,10 +76,13 @@ function FF.Stand()
   local s = FF.db.scans[FF.key]
   return math.max(D.ts, s and s.ts or 0)
 end
+-- Marktwert und angebotene Menge je Tag, der letzte Eintrag ist der Tag von D.ts
 function FF.History(id)
-  local v = {}
-  for p in (FF.history[id] or ""):gmatch("%d+") do v[#v + 1] = tonumber(p) end
-  return v
+  local v, q = {}, {}
+  local prices, stock = (FF.history[id] or ""):match("^([%d,]+)/?([%d,]*)")
+  for p in (prices or ""):gmatch("%d+") do v[#v + 1] = tonumber(p) end
+  for n in (stock or ""):gmatch("%d+") do q[#q + 1] = tonumber(n) end
+  return v, q
 end
 
 -- ---------- Flips ----------

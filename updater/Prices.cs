@@ -109,7 +109,7 @@ public static class Prices {
     try { forecasts = Forecast.Run(modelFile, rows, hist, info, days); } catch (Exception e) { trouble = " (Prognosen fehlen: " + e.Message + ")"; }
     var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi)))) + "\"").ToList();
     var history = hist.Select(p => "[\"" + p.Key + "\"]=\"" + string.Join(";", p.Value.Where(x => rows[p.Key].ContainsKey(long.Parse(x.Key, Inv))).Select(x => {
-      var v = Arr(x.Value); return x.Key + ":" + string.Join(",", v.Skip(Math.Max(0, v.Length - 30)).Select(y => y == null ? "0" : S(Num(Arr(y)[1])))); })) + "\"").ToList();
+      var v = Arr(x.Value).Skip(Math.Max(0, Arr(x.Value).Length - 30)).ToArray(); return x.Key + ":" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[1])))) + "/" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[3])))); })) + "\"").ToList();
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
     if (total < 5000 || recipes.Count < 1000 || ts <= 0) throw new Exception("Die Preisquelle lieferte zu wenige Daten. Die alten Preise bleiben erhalten.");
     var text = "-- Automatisch erzeugt. Data by Umbral Market: https://umbralmarket.com/forever\nFlipFinderData={ts=" + S(ts) + ",\nhouses={" + string.Join(",\n", houses)
