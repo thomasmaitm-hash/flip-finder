@@ -418,7 +418,10 @@ function D_.variant(d)
   if not fl then return end
   setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
   setBox(fl.risky and "Riskant" or "Grün mit Zusatz", (fl.risky and "Der Marktwert liegt weit unter dem üblichen Preis. " or "") .. "Die Verkaufszahlen gelten für alle Varianten zusammen. Genau diese verkauft sich seltener.", not fl.risky and "info" or nil)
-  setButton(1, atAH and "Im Auktionshaus suchen" or "Nur im Auktionshaus möglich", function() FF.SearchAH(d.id) end, atAH)
+  setButton(1, atAH and "Im Auktionshaus suchen" or "Nur im Auktionshaus möglich", function()
+    local name = itemName(d.id)
+    if name then search:SetText(name); FF.Search() else say("Der Name wird noch geladen. Klicke gleich noch einmal.") end
+  end, atAH)
 end
 function D_.flips(d, x)
   if d.no then D_.variant(d) return end
@@ -436,7 +439,18 @@ function D_.flips(d, x)
   end
   buyButton(d, fl.max); listButton(2, d)
 end
+function D_.found(d)
+  local x = d.x
+  local o = live and live.offers[1]
+  dSub:SetText(x and x.sold .. " Verkäufe pro Tag" or "Keine Verkaufsdaten")
+  setLines({ { "Günstigstes Angebot", M(o and o[1] or d.minPrice) }, { "Im Angebot", d.c1 .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Marktwert", x and M(x.mkt) or "–" } })
+  local sum, got = 0, 0
+  if live then sum, got = FF.CostFor(live.offers, qty()) end
+  if x and got > 0 and sum / got > x.mkt * 1.2 then setBox("Teurer als sonst", "Üblich sind " .. M(x.mkt) .. " pro Stück.") elseif d.plain then noteBox(d, x) end
+  buyButton(d); if d.plain then listButton(2, d) end
+end
 function D_.buy(d, x)
+  if d.found then D_.found(d) return end
   local o = live and live.offers[1]
   setLines({ { "Noch zu kaufen", d.n .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Günstigstes Angebot", o and M(o[1]) or x and M(x.minp) or "–" }, { d.max and "Höchstens zahlen" or "Marktwert", d.max and M(d.max) or x and M(x.mkt) or "–" } })
   local sum, got = 0, 0
@@ -679,6 +693,7 @@ local function bought()
   FF.Bought(id, n, stage.total)
   say(n .. "x " .. (itemName(id) or "Ware") .. " für " .. M(stage.total) .. " gekauft. Die Ware kommt per Post.")
   stage = nil
+  if sel.found then query(); render(); detail() return end
   if tab == "buy" then
     local l = FF.List().items
     for i, e in ipairs(l) do if e.id == id then e.n = e.n - n; if e.n <= 0 then tremove(l, i) end break end end
@@ -764,7 +779,36 @@ function build.flips(match)
   table.sort(data, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
   return "Item", "Kaufen bis", s[2]
 end
+-- Freie Suche im ganzen Auktionshaus. FF.find = { q, rows, busy }; jede Variante eines Items ist eine eigene Zeile
+function build.found()
+  for _, r in ipairs(FF.find.rows) do
+    local k, info = r.itemKey, AH.GetItemKeyInfo(r.itemKey)
+    local x = (k.itemSuffix or 0) == 0 and FF.items[k.itemID] or nil
+    local cheap = x and r.minPrice <= x.mkt * 0.8
+    data[#data + 1] = { key = "s" .. k.itemID .. ":" .. (k.itemLevel or 0) .. ":" .. (k.itemSuffix or 0), id = k.itemID, name = info and info.itemName, icon = info and info.iconFileID, itemKey = k, found = true, x = x, plain = (k.itemSuffix or 0) == 0,
+      c1 = tostring(r.totalQuantity), c2 = M(r.minPrice), minPrice = r.minPrice, sub = cheap and "günstig" or nil, subc = GREEN }
+  end
+  return "Item", "Angeboten", "Ab"
+end
+function FF.Search()
+  local q = strtrim(search:GetText())
+  if q == "" then return end
+  if not atAH then say("Öffne zuerst das Auktionshaus.") return end
+  cancelQuote(); search:ClearFocus(); FF.StopScan()
+  FF.find = { q = q, rows = {}, busy = true }; tab, sel, live, offset = "buy", nil, nil, 0
+  FF.SendBrowse(q); refresh()
+end
+function FF.Found(results, new)
+  local s = FF.find
+  if new then s.rows = {} end
+  for _, r in ipairs(results or {}) do if r.minPrice and r.minPrice > 0 and r.totalQuantity > 0 then s.rows[#s.rows + 1] = r end end
+  s.busy = not AH.HasFullBrowseResults() and #s.rows < 500
+  if s.busy then if AH.IsThrottledMessageSystemReady() then AH.RequestMoreBrowseResults() else s.more = true end end
+  if tab == "buy" and not stage then refresh(sel == nil) end
+end
+function FF.EndSearch() if FF.find then cancelQuote(); FF.find = nil; sel, live, offset = nil, nil, 0 end end
 function build.buy(match)
+  if FF.find then return build.found() end
   local sum = 0
   for i, e in ipairs(FF.List().items) do
     local x = FF.items[e.id]
@@ -886,7 +930,7 @@ end
 local function strip()
   local jobs, home, hi = {}, FF.Home()
   for i = #db.lists, 1, -1 do if db.lists[i].build then jobs[#jobs + 1] = i end end
-  local on = tab == "buy" and #jobs > 0
+  local on = tab == "buy" and #jobs > 0 and not FF.find
   bar:SetShown(on); ROWS = on and 10 or 11
   head:ClearAllPoints(); head:SetPoint("TOPLEFT", 20, on and -96 or -66)
   for i, r in ipairs(rows) do r:ClearAllPoints(); r:SetPoint("TOPLEFT", 20, (on and -130 or -100) - (i - 1) * ROWH) end
@@ -929,12 +973,16 @@ refresh = function(first)
   if tab == "tips" then local b = FF.PURSE[db.purse] or 0; L1:Set("Budget: " .. (b == 0 and "mein Gold" or M(b))); L2:Hide()
   elseif tab == "flips" then L3:Set((FF.FSORT[db.fsort] or FF.FSORT[1])[1]); L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Set("Filter")
   elseif tab == "sell" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Hide()
+  elseif tab == "buy" and FF.find then L1:Set("Zurück zur Liste"); L2:Hide()
   elseif tab == "buy" then L1:Set("Import"); L2:Set("Liste: " .. FF.Home().name)
   elseif tab == "craft" then L1:Set(PROF[prof] or prof or "Alle Berufe"); L2:Hide()
   elseif tab == "chart" then L1:Set(trend == 0 and "Alle Prognosen" or trend < 0 and "Nur fallende" or "Nur steigende"); L2:Set((SORT[db.sort] or SORT[1])[1])
   elseif tab == "book" then L1:Set(db.days == 0 and "Alles" or "Letzte " .. db.days .. " Tage"); L2:Hide()
   else L1:Hide(); L2:Hide() end
   foot:SetText(#data == 0 and (q ~= "" and "Nichts gefunden. Namen laden beim ersten Suchen kurz nach." or EMPTY[tab]) or #data > ROWS and (offset + 1) .. " bis " .. math.min(#data, offset + ROWS) .. " von " .. #data .. ", weiter mit dem Mausrad" or "")
+  ph:SetText(tab == "buy" and "Alles im AH suchen" or "Item suchen")
+  if tab == "buy" and FF.find then foot:SetText(FF.find.busy and "Sucht nach „" .. FF.find.q .. "“ …" or #data == 0 and "Nichts im Angebot für „" .. FF.find.q .. "“." or #data .. " Treffer für „" .. FF.find.q .. "“" .. (#data > ROWS and ", weiter mit dem Mausrad" or ""))
+  elseif tab == "buy" and q ~= "" then foot:SetText("Eingabetaste drücken, um das ganze Auktionshaus zu durchsuchen.") end
   if tab == "tips" and #data > 0 then foot:SetText("Einsatz " .. M(FF.tipCost) .. ", möglicher Gewinn " .. M(FF.tipGain)) end
   -- Auswahl behalten oder auf die erste Zeile setzen
   if sel then
@@ -945,7 +993,8 @@ refresh = function(first)
   if not sel and first then for i, d in ipairs(data) do if not d.head then FF.Select(d, i) return end end end
   render(); detail()
 end
-search:SetScript("OnTextChanged", function() ph:SetShown(search:GetText() == ""); offset = 0; refresh() end)
+search:SetScript("OnTextChanged", function() ph:SetShown(search:GetText() == ""); if FF.find and strtrim(search:GetText()) ~= FF.find.q then FF.EndSearch() end offset = 0; refresh() end)
+search:SetScript("OnEnterPressed", function() if tab == "buy" then FF.Search() else search:ClearFocus() end end)
 
 -- ---------- Import ----------
 local import = CreateFrame("Frame", nil, blocker); import:SetSize(420, 150); import:SetPoint("CENTER", 0, 0); import:EnableMouse(true); import:Hide()
@@ -966,7 +1015,8 @@ blocker:SetScript("OnHide", function() import:Hide(); pop:Hide() end); blocker:S
 local ownQuery
 local function startScan(quiet)
   if not atAH then if not quiet then say("Öffne zuerst das Auktionshaus.") end return end
-  if scan then return end
+  if scan or quiet and FF.find then return end
+  if FF.find then FF.find.busy = false end
   scan = { key = db.set .. "-" .. (atNeutral and "neutral" or faction), p = {}, n = 0 }
   send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
   refresh()
@@ -977,6 +1027,7 @@ L1:SetScript("OnClick", function()
     for i, b in ipairs(FF.PURSE) do t[#t + 1] = { b == 0 and "mein Gold" or M(b), function() cancelQuote(); db.purse = i; sel = nil; offset = 0; refresh(true) end, db.purse == i } end
     menu(L1, t)
   elseif tab == "flips" or tab == "sell" then startScan()
+  elseif tab == "buy" and FF.find then FF.EndSearch(); search:SetText(""); refresh(true)
   elseif tab == "buy" then import:Show(); blocker:Show(); pop:Hide(); code:SetText(""); code:SetFocus()
   elseif tab == "craft" then
     local t, seen = { { "Alle Berufe", function() prof = nil; sel = nil; offset = 0; refresh(true) end, not prof } }, {}
@@ -1048,9 +1099,13 @@ local function scanStep(results)
   elseif AH.IsThrottledMessageSystemReady() then AH.RequestMoreBrowseResults()
   else scan.more = true end
 end
+function FF.SendBrowse(q)
+  send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = q, sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
+end
+function FF.StopScan() scan = nil end
 local function scanStop() if scan then scan = nil; refresh() end end
 -- Sucht der Spieler selbst, gehören die Ergebnisse nicht mehr zum Scan
-local function foreign() if scan and not ownQuery then scanStop(); say("Scan beendet, weil du selbst suchst. Mit „AH scannen“ startest du ihn neu.") end end
+local function foreign() if FF.find and FF.find.busy and not ownQuery then FF.find.busy = false end if scan and not ownQuery then scanStop(); say("Scan beendet, weil du selbst suchst. Mit „AH scannen“ startest du ihn neu.") end end
 hooksecurefunc(AH, "SendBrowseQuery", foreign); hooksecurefunc(AH, "SearchForFavorites", foreign)
 
 -- ---------- Post ----------
@@ -1320,12 +1375,13 @@ function E.AUCTION_HOUSE_SHOW()
     if not s or GetServerTime() - s.ts > 1800 then C_Timer.After(1.5, function() startScan(true) end) end
   end
 end
-function E.AUCTION_HOUSE_CLOSED() atAH = false; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
-function E.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() if scan then scanStep(AH.GetBrowseResults()) end end
-function E.AUCTION_HOUSE_BROWSE_RESULTS_ADDED(r) scanStep(r) end
+function E.AUCTION_HOUSE_CLOSED() atAH = false; FF.find = nil; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
+function E.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() if scan then scanStep(AH.GetBrowseResults()) elseif FF.find and FF.find.busy then FF.Found(AH.GetBrowseResults(), true) end end
+function E.AUCTION_HOUSE_BROWSE_RESULTS_ADDED(r) if scan then scanStep(r) elseif FF.find and FF.find.busy then FF.Found(r) end end
 function E.AUCTION_HOUSE_BROWSE_FAILURE() if scan then say("Der Scan wurde abgebrochen. Versuche es gleich noch einmal."); scanStop() end end
 function E.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
   if pending then local fn = pending; pending = nil; fn()
+  elseif FF.find and FF.find.more then FF.find.more = nil; AH.RequestMoreBrowseResults()
   elseif scan and scan.more then scan.more = nil; AH.RequestMoreBrowseResults() end
 end
 function E.OWNED_AUCTIONS_UPDATED()
@@ -1342,7 +1398,8 @@ function E.OWNED_AUCTIONS_UPDATED()
 end
 function E.AUCTION_CANCELED() FF.QueryOwned() end
 function E.COMMODITY_SEARCH_RESULTS_UPDATED(id) if sel and id == sel.id and sel.itemKey and not stage then readResults(true) end end
-function E.ITEM_SEARCH_RESULTS_UPDATED(key) if sel and key.itemID == sel.id and sel.itemKey and not stage then sel.itemKey = key; readResults(false) end end
+function E.ITEM_KEY_ITEM_INFO_RECEIVED() if FF.find and not FF.find.wait and tab == "buy" and not stage then FF.find.wait = true; C_Timer.After(0.3, function() if FF.find then FF.find.wait = nil; if tab == "buy" and not stage then refresh() end end end) end end
+function E.ITEM_SEARCH_RESULTS_UPDATED(key) if sel and key.itemID == sel.id and (not sel.found or (key.itemSuffix or 0) == (sel.itemKey.itemSuffix or 0) and (key.itemLevel or 0) == (sel.itemKey.itemLevel or 0)) and sel.itemKey and not stage then sel.itemKey = key; readResults(false) end end
 function E.COMMODITY_PRICE_UPDATED(_, total)
   if not stage or not stage.quote or stage.sent then return end
   stage.total = total
