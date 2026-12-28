@@ -1441,12 +1441,27 @@ local function addInfo(tt, id, link)
   if not known then addGraph(tt, id) end
   return true
 end
+-- Die angelegten Taschen selbst bleiben ohne Preise, eine gleiche Tasche zum Verkaufen im Beutel nicht
+function FF.IsWornBag(tt, d)
+  local o = tt.GetOwner and tt:GetOwner()
+  local name = o and o.GetName and o:GetName()
+  if type(name) == "string" and not (issecretvalue and issecretvalue(name)) and name:find("^CharacterBag%dSlot$") then return true end
+  local guid = d and d.guid
+  if not guid or issecretvalue and issecretvalue(guid) then return false end
+  for bag = 1, 5 do
+    local slot = C_Container.ContainerIDToInventoryID(bag)
+    local loc = slot and ItemLocation:CreateFromEquipmentSlot(slot)
+    if loc and loc:IsValid() and C_Item.GetItemGUID(loc) == guid then return true end
+  end
+  return false
+end
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, d)
   if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
   local id = d and d.id
   if issecretvalue and issecretvalue(id) then return end
   local link = d and d.hyperlink
   if issecretvalue and issecretvalue(link) then link = nil end
+  if tt == GameTooltip and FF.IsWornBag(tt, d) then return end
   addInfo(tt, id, link)
 end)
 -- Lootfenster und Würfelfenster: Fehlen die Zeilen dort, kommen sie über den Link des Items dazu
