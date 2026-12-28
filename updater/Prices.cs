@@ -68,6 +68,7 @@ public static class Prices {
     }
 
     var keys = new List<string>(); var rows = new Dictionary<string, Dictionary<long, Row>>(); var hist = new Dictionary<string, Dictionary<string, object>>();
+    var other = new List<string>(); var sales = new SortedDictionary<long, string>(); // seltene Ware und Ausrüstung mit Namenszusatz, nur für die Item-Anzeige
     var info = new Dictionary<long, Row>(); object[] days = null; double ts = 0; int total = 0;
     foreach (Dictionary<string, object> set in Arr(Get("/houses?region=eu")["sets"])) {
       if ((bool)set["empty"]) continue;
@@ -78,17 +79,26 @@ public static class Prices {
         var f = Arr(d["fields"]).Select(x => (string)x).ToList();
         int id = f.IndexOf("id"), bk = f.IndexOf("bkey"), sf = f.IndexOf("sfx"), mi = f.IndexOf("minp"), mk = f.IndexOf("mkt"), me = f.IndexOf("med"),
             so = f.IndexOf("sold_per_day"), av = f.IndexOf("avg_sale"), cl = f.IndexOf("cls"), qu = f.IndexOf("q");
-        var good = new Dictionary<long, Row>();
+        var good = new Dictionary<long, Row>(); var thin = new SortedDictionary<long, List<string>>();
         foreach (var o in Arr(d["rows"])) {
           var r = Arr(o); long i = (long)Num(r[id]);
           double sold = Num(r[so]), avg = Num(r[av]), med = Num(r[me]);
           if (sold >= 5) info[i] = new Row { Sold = sold, Cls = Num(r[cl]), Quality = Num(r[qu]) };
-          if (!string.IsNullOrEmpty(r[sf] as string) || !string.IsNullOrEmpty(r[bk] as string) || Num(r[mi]) <= 0) continue;
-          if (!(sold >= 1 && avg > 0) && !keep.Contains(i)) continue;
+          if (Num(r[mi]) <= 0) continue;
+          bool variant = !string.IsNullOrEmpty(r[sf] as string) || !string.IsNullOrEmpty(r[bk] as string);
+          if (variant || !(sold >= 1 && avg > 0) && !keep.Contains(i)) {
+            var no = variant ? r[bk] as string : "0";
+            if (fac == "neutral" || no == null || !Regex.IsMatch(no, "^[0-9]{1,7}$")) continue;
+            if (!thin.ContainsKey(i)) thin[i] = new List<string>();
+            thin[i].Add(no + ":" + S(Num(r[mi])) + ":" + S(Num(r[mk])) + ":" + S(med));
+            if (avg > 0) sales[i] = i.ToString(Inv) + ":" + sold.ToString("0.#", Inv) + ":" + S(avg);
+            continue;
+          }
           good[i] = new Row { Min = Num(r[mi]), Mkt = Num(r[mk]), Target = avg > 0 ? Math.Min(med, avg) : med, Sold = sold };
         }
         total += good.Count; keys.Add(key); rows[key] = good;
         if (fac == "neutral") continue;
+        other.Add("[\"" + key + "\"]=\";" + string.Join(";", thin.Select(p => p.Key.ToString(Inv) + "=" + string.Join(",", p.Value))) + ";\"");
         var h = Get("/history?region=eu&house=" + ((Dictionary<string, object>)set["houses"])[fac]);
         hist[key] = (Dictionary<string, object>)h["items"];
         if (days == null || Arr(h["days"]).Length < days.Length) days = Arr(h["days"]);
@@ -103,7 +113,7 @@ public static class Prices {
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
     if (total < 5000 || recipes.Count < 1000 || ts <= 0) throw new Exception("Die Preisquelle lieferte zu wenige Daten. Die alten Preise bleiben erhalten.");
     var text = "-- Automatisch erzeugt. Data by Umbral Market: https://umbralmarket.com/forever\nFlipFinderData={ts=" + S(ts) + ",\nhouses={" + string.Join(",\n", houses)
-      + "},\nhistory={" + string.Join(",\n", history) + "},\nrecipes=\"" + string.Join(";", recipes) + "\",\n" + News(newsFile) + presets + "\n";
+      + "},\nhistory={" + string.Join(",\n", history) + "},\nvariants={" + string.Join(",\n", other) + "},\nsales=\";" + string.Join(";", sales.Values) + ";\",\nrecipes=\"" + string.Join(";", recipes) + "\",\n" + News(newsFile) + presets + "\n";
     var tmp = file + ".neu";
     File.WriteAllText(tmp, text, new UTF8Encoding(false));
     File.Replace(tmp, file, null);

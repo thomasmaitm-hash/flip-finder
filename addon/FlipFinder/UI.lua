@@ -1228,8 +1228,14 @@ f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e
 local function addInfo(tt, id, link)
   if not id or not db or not FF.items then return false end
   local x = FF.items[id]
+  local v, known = FF.Variant(id, link)
+  if v and (known or not x) then x = v end
   local ench, mat = FF.Disenchant(link or id)
-  if not x and not ench then return false end
+  if not ench and link then ench, mat = FF.Disenchant(id) end
+  -- Ausrüstung ab grün bekommt immer eine Antwort, auch wenn nichts bekannt ist
+  local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id)
+  local gear = (class == 2 or class == 4) and (C_Item.GetItemQualityByID(link or id) or 0) >= 2
+  if not x and not ench and not gear then return false end
   local function row(l, v, c) c = c or WHITE; tt:AddDoubleLine(l, v, SOFT[1], SOFT[2], SOFT[3], c[1], c[2], c[3]) end
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
@@ -1239,14 +1245,15 @@ local function addInfo(tt, id, link)
     row("Meist", (mat[2] == mat[3] and mat[2] or mat[2] .. "-" .. mat[3]) .. "x " .. (itemName(mat[1]) or "lädt …") .. " (" .. math.floor(mat[4] * 100 + 0.5) .. " %)", GREY)
     if x and x.sold > 0 then row("Besser", ench > sale and "entzaubern" or "verkaufen", ench > sale and GOLD or GREEN) end
   end
-  if not x then return true end
-  row("Marktwert", M(x.mkt)); row("Günstigstes Angebot", M(x.minp))
-  local fl = FF.Flip(id, 1)
+  if not x then row("Marktwert", "keine Daten", GREY) return true end
+  row("Marktwert", M(x.mkt)); row("Günstigstes Angebot", x.minp and M(x.minp) or "gerade keins", x.minp and WHITE or GREY)
+  local fl = FF.Flip(id, 1, nil, x)
+  if not fl then row("Verkaufen für", M(x.target)) end
   if fl then
     row("Kaufen bis", M(fl.max)); row("Verkaufen für", M(fl.target))
     row(fl.risky and "Flip-Gewinn (riskant)" or "Flip-Gewinn", fl.profit > 0 and M(fl.profit) or "lohnt nicht", fl.risky and RED or fl.profit > 0 and GOLD or GREY)
   end
-  row("Verkäufe pro Tag", tostring(x.sold))
+  row(known and "Verkäufe pro Tag (alle Varianten)" or "Verkäufe pro Tag", x.sold > 0 and tostring(x.sold) or "weniger als 1")
   local w, c = word(x); row("Prognose", w, c)
   if x.dir > 0 then row("In 3 Tagen etwa", M(x.lo) .. " bis " .. M(x.hi), c) end
   local paid = FF.Paid(id); if paid then row("Du hast bezahlt", M(paid)) end

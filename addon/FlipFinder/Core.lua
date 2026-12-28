@@ -84,14 +84,15 @@ end
 
 -- ---------- Flips ----------
 -- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
-function FF.Flip(id, way, minp)
+function FF.Flip(id, way, minp, own)
   local from, to = way == 2 and FF.neutral or FF.items, way == 3 and FF.neutral or FF.items
-  local b, x = from[id], to[id]
+  local b, x = own or from[id], own or to[id]
   if not b or not x or x.sold < 1 then return nil end
   -- in einem fremden Haus höchstens das dort günstigste Angebot ansetzen
   local target = from == to and x.target or math.min(x.target, x.minp)
   local income = FF.Net(target, way == 3 and 0.15 or FF.CUT)
   minp = minp or b.minp
+  if not minp then return nil end
   local profit, why = income - minp, nil
   -- über 300 % Gewinn steckt meist ein einzelner Fantasiepreis dahinter; im Test waren solche Flips ausgeschlossen
   if profit > minp * 3 then why = "Der Gewinn ist unglaubwürdig hoch. Meist steckt ein einzelnes Fantasie-Angebot dahinter."
@@ -158,10 +159,46 @@ function FF.Shatter(quality, level, weapon)
     local b = band(EPIC_DE, level); return { { b[2], b[3], b[4], 1 } }
   end
 end
+-- Ausrüstung mit Namenszusatz („des Bären“) und seltene Ware: Werte wie in FF.items oder nil, dazu ob die Variante erkannt wurde.
+-- Die Variante steht als Zahl im Link des Items. Wird genau sie nicht angeboten, fehlt minp, und es zählt der Verkaufsschnitt aller Varianten.
+local rare = {}
+function FF.Variant(id, link)
+  if rare.key ~= FF.key then rare = { key = FF.key } end
+  local v = rare[id]
+  if v == nil then
+    v = false
+    local all, sales = D.variants and D.variants[FF.key] or "", D.sales or ""
+    local a, b = all:find(";" .. id .. "=", 1, true)
+    local c, d = sales:find(";" .. id .. ":", 1, true)
+    if a or c then
+      v = { list = {}, sold = 0 }
+      if c then
+        local sold, avg = sales:match("^([%d%.]+):(%d+)", d + 1)
+        v.sold, v.avg = math.floor(tonumber(sold) + 0.5), tonumber(avg)
+      end
+      if a then
+        for no, minp, mkt, med in all:sub(b + 1, all:find(";", b, true) - 1):gmatch("(%d+):(%d+):(%d+):(%d+)") do
+          v.list[no] = { minp = tonumber(minp), mkt = tonumber(mkt), med = tonumber(med) }
+        end
+      end
+    end
+    rare[id] = v
+  end
+  if not v then return nil end
+  local hit
+  local numbers = type(link) == "string" and link:match("item:%d+:([%-%d:]*)")
+  if numbers then for no in numbers:gmatch("%d+") do hit = hit or no ~= "0" and v.list[no] or nil end end
+  local known = hit ~= nil
+  hit = hit or v.list["0"]
+  local target = hit and (v.avg and math.min(hit.med, v.avg) or hit.med) or v.avg
+  if not target then return nil end
+  return { minp = hit and hit.minp, mkt = hit and hit.mkt or target, target = target, sold = v.sold, dir = 0, lo = 0, hi = 0, rare = true }, known
+end
 -- mittlerer Erlös nach Gebühr und das wahrscheinlichste Material; nil, wenn es nichts zu entzaubern gibt
 function FF.Disenchant(item)
-  local _, _, quality, level, _, _, _, _, slot, _, _, class, sub = C_Item.GetItemInfo(item)
-  if not level or level < 1 or not (class == 2 and sub ~= 20 or class == 4) then return nil end
+  local _, _, quality, level, need, _, _, _, slot, _, _, class, sub = C_Item.GetItemInfo(item)
+  if quality and (not level or level < 1) then level = (need or 0) + 5 end
+  if not quality or not (class == 2 and sub ~= 20 or class == 4) then return nil end
   if not slot or slot == "" or slot == "INVTYPE_NON_EQUIP_IGNORE" or slot == "INVTYPE_BODY" or slot == "INVTYPE_TABARD" then return nil end
   local t = FF.Shatter(quality, level, class == 2)
   if not t then return nil end
