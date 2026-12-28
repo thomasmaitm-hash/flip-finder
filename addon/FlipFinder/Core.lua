@@ -197,6 +197,76 @@ function FF.Variant(id, link)
   if not target then return nil end
   return { minp = hit and hit.minp, mkt = hit and hit.mkt or target, target = target, sold = v.sold, dir = 0, lo = 0, hi = 0, rare = true }, known
 end
+-- Alle Varianten mit Namenszusatz im eigenen Haus: { id, no, link, x = Werte wie in FF.items, each = Verkäufe pro Tag und Variante }
+local variants = {}
+function FF.Variants()
+  if variants.key == FF.key then return variants end
+  variants = { key = FF.key }
+  local sales = {}
+  for id, sold, avg in (D.sales or ""):gmatch("(%d+):([%d%.]+):(%d+)") do sales[id] = { tonumber(sold), tonumber(avg) } end
+  for id, list in (D.variants and D.variants[FF.key] or ""):gmatch(";(%d+)=([%d:,]+)") do
+    local s, all = sales[id], {}
+    if s and s[1] >= 1 then
+      for no, minp, mkt, med in list:gmatch("(%d+):(%d+):(%d+):(%d+)") do
+        if no ~= "0" then all[#all + 1] = { id = tonumber(id), no = no, link = ("item:%s::::::::%d::::1:%s"):format(id, UnitLevel("player") or 1, no),
+          x = { minp = tonumber(minp), mkt = tonumber(mkt), target = math.min(tonumber(med), s[2]), sold = math.floor(s[1] + 0.5), dir = 0, lo = 0, hi = 0, rare = true } } end
+      end
+      for _, v in ipairs(all) do v.each = s[1] / #all; variants[#variants + 1] = v end
+    end
+  end
+  return variants
+end
+function FF.Suffix(no) return D.suffix and D.suffix[no] end
+
+-- Kaufempfehlungen für ein Budget, beste zuerst; dazu Einsatz und erwarteter Gewinn.
+-- Nur Ware, die nach Gebühr wenigstens das 1,7-Fache des Höchstpreises bringt. An zwei vergangenen Wochen in 16 Häusern
+-- blieb das überall im Plus, auch beim Einkauf zum vollen Höchstpreis; mit 1,15 wie bei den Flips war es ein Verlust.
+local FACTOR = 1.7
+function FF.Tips(money, skip)
+  local all, fest, now = {}, {}, GetServerTime()
+  for _, p in ipairs(D.plans or {}) do
+    local days = math.floor((p[1] - now) / 86400)
+    if p[1] - now > 86400 and days < 14 then for _, e in ipairs(p[3]) do fest[e[1]] = fest[e[1]] or { p[2], e[2], days, p[1] } end end
+  end
+  for id, x in pairs(FF.items) do
+    local c, e = nil, fest[id]
+    if e and x.sold >= 1 then
+      -- normaler Preis = mittlerer Tagespreis; vom gemessenen Anstieg zählen nur vier Fünftel, weil es erst eine Messung gibt
+      local v = {}
+      for _, p in ipairs((FF.History(id))) do if p > 0 then v[#v + 1] = p end end
+      table.sort(v)
+      if #v >= 10 then
+        local base = math.min(v[math.ceil(#v / 2)], x.mkt)
+        local target = math.floor(base * e[2] * 0.8)
+        c = { why = "Feiertag", target = target, max = math.floor(FF.Net(target) / 1.5), sell = date("!am %d.%m.", e[4]), body = e[1] .. " beginnt am " .. date("!%d.%m.", e[4]) .. " Beim letzten Mal war es zum Start viel teurer. Das ist erst einmal gemessen." }
+      end
+    end
+    if not c and x.dir >= 3 and x.sold >= 20 then
+      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = x.target, max = math.floor(FF.Net(x.target) / FACTOR), sell = "in 1 bis 2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
+    end
+    if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
+      c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp
+      local have = FF.db.stock[id] and FF.db.stock[id][1] or 0
+      c.n = math.floor(math.min(x.sold * 0.25, money * 0.1 / x.minp)) - have
+      if c.gain <= c.buy * 3 and c.n > 0 and c.n * c.gain >= 2000 then c.score = c.gain * c.n * math.min(1, c.gain / c.buy + 0.3); all[#all + 1] = c end
+    end
+  end
+  table.sort(all, function(a, b) if a.score == b.score then return a.id < b.id end return a.score > b.score end)
+  while #all > 9 do table.remove(all) end
+  local cost, gain = 0, 0
+  for _, c in ipairs(all) do cost = cost + c.n * c.buy; gain = gain + c.n * c.gain end
+  return all, cost, gain
+end
+-- alle Empfehlungen als eigener Einkaufsreiter, jede mit ihrem Höchstpreis; ein alter wird ersetzt
+function FF.TipList(tips)
+  local db, l = FF.db, { build = "tips", id = 0, n = #tips, name = "Empfohlene Ware", items = {} }
+  FF.Home()
+  for _, c in ipairs(tips) do l.items[#l.items + 1] = { id = c.id, n = c.n, max = c.max } end
+  local at = #db.lists + 1
+  for i, x in ipairs(db.lists) do if x.build == "tips" then at = i end end
+  db.lists[at] = l; db.cur = at
+end
+
 -- mittlerer Erlös nach Gebühr und das wahrscheinlichste Material; nil, wenn es nichts zu entzaubern gibt
 function FF.Disenchant(item)
   local _, _, quality, level, need, _, _, _, slot, _, _, class, sub = C_Item.GetItemInfo(item)
@@ -423,8 +493,9 @@ function FF.Init()
     db.lists[#db.lists + 1] = { name = "Meine Liste", items = {} }
   end
   db.cur = math.min(db.cur or 1, #db.lists)
-  for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7 }) do if db[k] == nil then db[k] = v end end
+  for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7, fsort = 1, purse = 1 }) do if db[k] == nil then db[k] = v end end
   for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
+  if db.greens == nil then db.greens = true end
   return db
 end

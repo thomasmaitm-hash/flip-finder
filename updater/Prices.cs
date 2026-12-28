@@ -41,15 +41,17 @@ public static class Prices {
   static string Lua(string s) { return "\"" + Regex.Replace(s, "[\\\\\"\\p{Cc}]", " ").Trim() + "\""; }
   static string Ids(string s) { return "{" + string.Join(",", s.Split(',').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^[0-9]{1,7}$"))) + "}"; }
   static string News(string file) {
-    var news = new List<string>(); var events = new List<string>();
+    var news = new List<string>(); var events = new List<string>(); var plans = new List<string>();
     foreach (var line in File.Exists(file) ? File.ReadAllLines(file, Encoding.UTF8) : new string[0]) {
       var p = line.Split('|'); DateTime a, b;
       if (p[0] == "N" && p.Length == 5 && DateTime.TryParseExact(p[1].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out a) && DateTime.TryParseExact(p[2].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out b))
         news.Add("{" + S((a - new DateTime(1970, 1, 1)).TotalSeconds) + "," + S((b - new DateTime(1970, 1, 1)).TotalSeconds + 86399) + "," + Lua(p[3]) + "," + Ids(p[4]) + "}");
+      if (p[0] == "K" && p.Length == 4 && DateTime.TryParseExact(p[1].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out a))
+        plans.Add("{" + S((a - new DateTime(1970, 1, 1)).TotalSeconds) + "," + Lua(p[2]) + ",{" + string.Join(",", Regex.Matches(p[3], @"(\d{1,7})=(\d{1,2}(\.\d+)?)").Cast<Match>().Select(m => "{" + m.Groups[1].Value + "," + m.Groups[2].Value + "}")) + "}}");
       if (p[0] == "E" && p.Length == 4) events.Add("{{" + string.Join(",", p[1].Split(',').Where(x => x.Trim() != "").Select(Lua)) + "}," + Lua(p[2]) + "," + Ids(p[3]) + "}");
     }
     news.Reverse(); // neueste zuerst
-    return "news={" + string.Join(",", news) + "},\nevents={" + string.Join(",", events) + "},\n";
+    return "news={" + string.Join(",", news) + "},\nevents={" + string.Join(",", events) + "},\nplans={" + string.Join(",", plans) + "},\n";
   }
 
   public static string Update(string file, string modelFile, string newsFile) {
@@ -68,7 +70,7 @@ public static class Prices {
     }
 
     var keys = new List<string>(); var rows = new Dictionary<string, Dictionary<long, Row>>(); var hist = new Dictionary<string, Dictionary<string, object>>();
-    var other = new List<string>(); var sales = new SortedDictionary<long, string>(); // seltene Ware und Ausrüstung mit Namenszusatz, nur für die Item-Anzeige
+    var other = new List<string>(); var names = new Dictionary<string, string>(); var sales = new SortedDictionary<long, string>(); // seltene Ware und Ausrüstung mit Namenszusatz, nur für die Item-Anzeige
     var info = new Dictionary<long, Row>(); object[] days = null; double ts = 0; int total = 0;
     foreach (Dictionary<string, object> set in Arr(Get("/houses?region=eu")["sets"])) {
       if ((bool)set["empty"]) continue;
@@ -90,6 +92,7 @@ public static class Prices {
             var no = variant ? r[bk] as string : "0";
             if (fac == "neutral" || no == null || !Regex.IsMatch(no, "^[0-9]{1,7}$")) continue;
             if (!thin.ContainsKey(i)) thin[i] = new List<string>();
+            if (variant && r[sf] is string) names[no] = (string)r[sf];
             thin[i].Add(no + ":" + S(Num(r[mi])) + ":" + S(Num(r[mk])) + ":" + S(med));
             if (avg > 0) sales[i] = i.ToString(Inv) + ":" + sold.ToString("0.#", Inv) + ":" + S(avg);
             continue;
@@ -113,7 +116,7 @@ public static class Prices {
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
     if (total < 5000 || recipes.Count < 1000 || ts <= 0) throw new Exception("Die Preisquelle lieferte zu wenige Daten. Die alten Preise bleiben erhalten.");
     var text = "-- Automatisch erzeugt. Data by Umbral Market: https://umbralmarket.com/forever\nFlipFinderData={ts=" + S(ts) + ",\nhouses={" + string.Join(",\n", houses)
-      + "},\nhistory={" + string.Join(",\n", history) + "},\nvariants={" + string.Join(",\n", other) + "},\nsales=\";" + string.Join(";", sales.Values) + ";\",\nrecipes=\"" + string.Join(";", recipes) + "\",\n" + News(newsFile) + presets + "\n";
+      + "},\nhistory={" + string.Join(",\n", history) + "},\nvariants={" + string.Join(",\n", other) + "},\nsuffix={" + string.Join(",", names.Select(x => "[\"" + x.Key + "\"]=" + Lua(x.Value))) + "},\nsales=\";" + string.Join(";", sales.Values) + ";\",\nrecipes=\"" + string.Join(";", recipes) + "\",\n" + News(newsFile) + presets + "\n";
     var tmp = file + ".neu";
     File.WriteAllText(tmp, text, new UTF8Encoding(false));
     File.Replace(tmp, file, null);

@@ -8,6 +8,7 @@ local PROF = { alchemy = "Alchemie", blacksmithing = "Schmiedekunst", cooking = 
 local DURATION = { "2 Std.", "8 Std.", "24 Std." }
 local WAY = { "Eigenes Auktionshaus", "Von Blackwater hierher", "Von hier nach Blackwater" }
 local BUDGET = { 0, 10000, 50000, 200000, 1000000 }
+FF.PURSE = { 0, 100000, 500000, 1000000, 5000000, 10000000 } -- Budget der Empfehlungen, 0 = das eigene Gold
 local GOLD, RED, GREEN, PEACH = { 0.94, 0.77, 0.33 }, { 1, 0.61, 0.54 }, { 0.51, 0.79, 0.51 }, { 1, 0.75, 0.6 }
 local WHITE, SOFT, GREY = { 0.93, 0.93, 0.93 }, { 0.65, 0.66, 0.68 }, { 0.53, 0.54, 0.57 }
 local db, faction, atAH, atNeutral
@@ -60,7 +61,7 @@ local function area(x, w, c) local a = CreateFrame("Frame", nil, f); a:SetPoint(
 local side, mid, info = area(1, 149, { 0.055, 0.063, 0.075 }), area(150, 540, { 0.082, 0.09, 0.106 }), area(690, 329, { 0.106, 0.118, 0.137 })
 local brand = text(side, 17, WHITE); brand:SetPoint("TOPLEFT", 20, -12); brand:SetWordWrap(true); brand:SetText("Market\nGoblin")
 
-local TABS = { { "flips", "Flips" }, { "buy", "Einkaufen" }, { "sell", "Verkaufen" }, { "craft", "Herstellen" }, { "chart", "Kursverlauf" }, { "book", "Buchhaltung" }, { "news", "Neuigkeiten" } }
+local TABS = { { "tips", "Empfehlung" }, { "flips", "Flips" }, { "buy", "Einkaufen" }, { "sell", "Verkaufen" }, { "craft", "Herstellen" }, { "chart", "Kursverlauf" }, { "book", "Buchhaltung" }, { "news", "Neuigkeiten" } }
 local tabs, menu = {}, nil
 local function cancelQuote() if stage and stage.quote and atAH then AH.CancelCommoditiesPurchase() end stage = nil end
 for i, t in ipairs(TABS) do
@@ -78,8 +79,8 @@ local close = link(info, function() f:Hide() end); close:SetPoint("TOPRIGHT", -8
 
 local search = input(mid, 210, 35); search:SetPoint("TOPLEFT", 20, -18)
 local ph = text(search, 13, GREY); ph:SetPoint("LEFT", 10, 0); ph:SetText("Item suchen")
-local L1, L2 = link(mid), link(mid)
-L1:SetPoint("TOPRIGHT", -20, -21); L2:SetPoint("RIGHT", L1, "LEFT", -18, 0)
+local L1, L2, L3 = link(mid), link(mid), link(mid)
+L1:SetPoint("TOPRIGHT", -20, -21); L2:SetPoint("RIGHT", L1, "LEFT", -18, 0); L3:SetPoint("RIGHT", L2, "LEFT", -14, 0)
 local head = CreateFrame("Frame", nil, mid); head:SetPoint("TOPLEFT", 20, -66); head:SetSize(500, 34)
 local function columns(p, size)
   p.c1 = text(p, size, WHITE, "RIGHT"); p.c1:SetPoint("RIGHT", p, "LEFT", 390, 0)
@@ -101,7 +102,15 @@ local function quality(id)
   local c = q and q ~= 1 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
   return c and { c.r, c.g, c.b } or WHITE
 end
-local function nameOf(d) return d.name or itemName(d.id) or "lädt …" end
+local function nameOf(d)
+  if d.no then
+    -- „… des Bären“: Der volle Name kommt vom Spiel; kennt es den Zusatz nicht, hilft der englische weiter
+    local base, full = itemName(d.id), C_Item.GetItemInfo(d.link)
+    if not base then return "lädt …" end
+    return full and full ~= base and full or base .. (FF.Suffix(d.no) and " (" .. FF.Suffix(d.no) .. ")" or "")
+  end
+  return d.name or itemName(d.id) or "lädt …"
+end
 
 local rows = {}
 for i = 1, 11 do
@@ -114,7 +123,7 @@ for i = 1, 11 do
   r.name = text(r, 14, WHITE); r.sub = text(r, 12, GREY)
   columns(r, 14)
   r:SetScript("OnClick", function() if r.d and not r.d.head then FF.Select(r.d, i + offset) end end)
-  r:SetScript("OnEnter", function() if r.d and r.d.id then GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(r.d.id); GameTooltip:Show() end end)
+  r:SetScript("OnEnter", function() if r.d and r.d.id then GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); if r.d.link then GameTooltip:SetHyperlink(r.d.link) else GameTooltip:SetItemByID(r.d.id) end GameTooltip:Show() end end)
   r:SetScript("OnLeave", function() GameTooltip:Hide() end)
   rows[i] = r
 end
@@ -175,7 +184,7 @@ end)
 local chart = CreateFrame("Frame", nil, info); chart:SetSize(284, 100); chart:SetPoint("TOPLEFT", 22, -86)
 local capL, capR = text(info, 12, GREY), text(info, 12, GREY, "RIGHT")
 capL:SetPoint("TOPLEFT", chart, "BOTTOMLEFT", 0, -6); capR:SetPoint("TOPRIGHT", chart, "BOTTOMRIGHT", 0, -6)
-local function axis(c)
+function FF.Axis(c)
   if c >= 1000000 then return math.floor(c / 10000 + 0.5) .. "g" elseif c >= 10000 then return (("%.1fg"):format(c / 10000):gsub("%.", ",")) end
   return c >= 100 and math.floor(c / 100 + 0.5) .. "s" or math.floor(c + 0.5) .. "c"
 end
@@ -215,7 +224,7 @@ local function newGraph(p)
     local function Y(c) return base + 3 + (c - lo) / (hi - lo) * (top - base - 3) end
     for k = 0, 2 do
       local c = lo + (hi - lo) * k / 2
-      rect("grid", { 0.24, 0.26, 0.29 }, 1, "BACKGROUND", 0, Y(c), right, 1); label(axis(c), "LEFT", right + 5, Y(c) - 5)
+      rect("grid", { 0.24, 0.26, 0.29 }, 1, "BACKGROUND", 0, Y(c), right, 1); label(FF.Axis(c), "LEFT", right + 5, Y(c) - 5)
     end
     local px, py, col
     for i, c in ipairs(v) do
@@ -352,12 +361,12 @@ body = function()
   local q = quality(d.id); dEdge:SetColorTexture(q[1], q[2], q[3], 0.8)
   dIcon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400)
   if tab == "news" then D_.news(d) return end
-  local x = d.id and FF.items[d.id]
-  dSub:SetText(x and (x.sold .. " Verkäufe pro Tag") or "Keine Verkaufsdaten")
+  local x = d.x or d.id and FF.items[d.id]
+  dSub:SetText(x and ((d.no and "Alle Varianten: " or "") .. x.sold .. " Verkäufe pro Tag") or "Keine Verkaufsdaten")
   local tall = tab == "chart"
-  local height = tall and 170 or (tab == "sell" or tab == "buy") and 60 or 90
+  local height = tall and 170 or (tab == "sell" or tab == "buy" or tab == "tips") and 60 or 90
   local dir = x and FF.DIR[x.dir]
-  local ok, ch = drawLine(d.id, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
+  local ok, ch = drawLine(not d.no and d.id or nil, height, tall and dir and { x.lo, x.hi, dir[2] < 0 and RED or dir[2] > 0 and GREEN or SOFT } or nil)
   if ok then
     capL:SetText(tall and "vor 30 Tagen" or "Marktwert, 30 Tage. Grau: Menge")
     capR:SetText(tall and "heute, dann 3 Tage Prognose" or ("%+.0f %%"):format(ch):gsub("%-", "−"))
@@ -380,6 +389,7 @@ local function buyButton(d, max)
   if not atAH or not live then openAH() return end
   local o = live.offers[1]
   if not o then setButton(1, "Gerade kein Angebot", nil, false) return end
+  if max and o[1] > max and tab == "buy" then setButton(1, "Zu teuer geworden, weg damit", function() tremove(FF.List().items, d.index); nextRow() end) return end
   if max and o[1] > max then setButton(1, "Zu teuer geworden, weiter", function() done[d.key] = GetTime(); nextRow() end) return end
   local n = live.commodity and qty() or 1
   inpOn = live.commodity; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
@@ -392,7 +402,23 @@ local function buyButton(d, max)
   else setButton(1, n .. "x kaufen für " .. M(sum), function() FF.Buy(n, sum) end) end
 end
 
+function D_.tips(d, x)
+  local c = d.tip
+  local buy = live and live.offers[1] and live.offers[1][1] or x and x.minp or c.buy
+  setLines({ { "Jetzt im Angebot ab", M(buy) }, { "Höchstens zahlen", M(c.max) }, { "Verkaufen für", M(c.target) }, { "Verkaufen", c.sell }, { "Gewinn pro Stück", M(FF.Net(c.target) - buy), GOLD } })
+  setBox("Warum: " .. c.why, c.body, "good")
+  buyButton(d, c.max)
+  setButton(2, #FF.tips == 1 and "Als Einkaufsreiter" or "Alle " .. #FF.tips .. " als Einkaufsreiter", function() cancelQuote(); FF.TipList(FF.tips); tab, offset, sel, live = "buy", 0, nil, nil; refresh(true) end)
+end
+function D_.variant(d)
+  local fl = FF.Flip(d.id, 1, nil, d.x)
+  if not fl then return end
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
+  setBox(fl.risky and "Riskant" or "Grün mit Zusatz", (fl.risky and "Der Marktwert liegt weit unter dem üblichen Preis. " or "") .. "Die Verkaufszahlen gelten für alle Varianten zusammen. Genau diese verkauft sich seltener.", not fl.risky and "info" or nil)
+  setButton(1, atAH and "Im Auktionshaus suchen" or "Nur im Auktionshaus möglich", function() FF.SearchAH(d.id) end, atAH)
+end
 function D_.flips(d, x)
+  if d.no then D_.variant(d) return end
   local fl = FF.Flip(d.id, db.way, live and live.offers[1] and live.offers[1][1])
   if not fl then return end
   setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
@@ -409,14 +435,14 @@ function D_.flips(d, x)
 end
 function D_.buy(d, x)
   local o = live and live.offers[1]
-  setLines({ { "Noch zu kaufen", d.n .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Günstigstes Angebot", o and M(o[1]) or x and M(x.minp) or "–" }, { "Marktwert", x and M(x.mkt) or "–" } })
+  setLines({ { "Noch zu kaufen", d.n .. " Stück" }, { "Im Besitz", C_Item.GetItemCount(d.id, true) .. " Stück" }, { "Günstigstes Angebot", o and M(o[1]) or x and M(x.minp) or "–" }, { d.max and "Höchstens zahlen" or "Marktwert", d.max and M(d.max) or x and M(x.mkt) or "–" } })
   local sum, got = 0, 0
   if live then sum, got = FF.CostFor(live.offers, qty()) end
   if x and got > 0 and sum / got > x.mkt * 1.2 then setBox("Teurer als sonst", "Üblich sind " .. M(x.mkt) .. " pro Stück.") else noteBox(d, x) end
-  buyButton(d)
+  buyButton(d, d.max)
   setButton(2, "Von der Liste entfernen", function() tremove(FF.List().items, d.index); nextRow() end)
   local r = FF.BestRecipe(d.id)
-  if r and not (live and live.commodity) then setButton(3, "Lieber die Zutaten kaufen", function()
+  if r and not d.max and not (live and live.commodity) then setButton(3, "Lieber die Zutaten kaufen", function()
     tremove(FF.List().items, d.index)
     if FF.List().build and #FF.List().items == 0 then FF.RemoveList(db.cur) end
     if not FF.Build(r, d.n, itemName(d.id) or "Item") then say("Du hast schon alles Material dafür.") end
@@ -535,7 +561,7 @@ local pending, scan
 local function send(fn) if AH.IsThrottledMessageSystemReady() then fn() else pending = fn end end
 local function query()
   live = nil
-  if not atAH or not sel or not sel.id or sel.auction or not (tab == "flips" or tab == "buy" or tab == "sell") then return end
+  if not atAH or not sel or not sel.id or sel.no or sel.auction or not (tab == "tips" or tab == "flips" or tab == "buy" or tab == "sell") then return end
   local key = sel.itemKey or AH.MakeItemKey(sel.id)
   sel.itemKey = key
   send(function() AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false) end)
@@ -545,7 +571,7 @@ function FF.Select(d, index)
   cancelQuote()
   sel, live, tip = d, nil, nil
   sel.pos = index; sel.own = nil
-  priceBox:SetText(""); qtyBox:SetText(tostring(tab == "flips" and 1 or d.n or 1))
+  priceBox:SetText(""); qtyBox:SetText(tostring((tab == "flips" or tab == "tips") and 1 or d.n or 1))
   query(); render(); detail()
 end
 nextRow = function()
@@ -590,6 +616,8 @@ local function readResults(isCommodity)
     local price = t[1] and t[1][1] or x and x.target
     if t[1] and t[2] and x and t[1][1] < x.mkt * 0.8 and t[1][2] < 5 then price = t[2][1] end
     if price then priceBox:SetText(M(price)) end
+  elseif tab == "tips" and isCommodity then
+    tip = math.max(1, math.min(sel.n, FF.FlipCount(t, sel.tip.max, sel.n * 10, GetMoney()))); if not sel.own then qtyBox:SetText(tostring(tip)) end
   elseif tab == "flips" and isCommodity then
     local fl = FF.Flip(sel.id, db.way, t[1] and t[1][1])
     if fl then tip = math.max(1, FF.FlipCount(t, fl.max, fl.sold, BUDGET[db.budget] > 0 and math.min(BUDGET[db.budget], GetMoney()) or GetMoney())); if not sel.own then qtyBox:SetText(tostring(tip)) end end
@@ -652,19 +680,53 @@ local SORT = {
   { "Billigste zuerst", function(d) return -d.mkt end },
   { "Meiste Verkäufe", function(d) return d.sold end },
 }
+-- Sortierung der Flips: Name, Kopf der rechten Spalte, Reihenfolge, Text der rechten Spalte (sonst der Gewinn)
+FF.FSORT = {
+  { "Beste Mischung", "Gewinn", function(d) return d.profit * math.min(d.each, 5) end },
+  { "Gewinn pro Stück", "Gewinn", function(d) return d.profit end },
+  { "Gewinn in Prozent", "Gewinn in %", function(d) return d.profit / d.buy end, function(d) return math.floor(d.profit / d.buy * 100 + 0.5) .. " %" end },
+  { "Gewinn mal Verkäufe", "Zusammen/Tag", function(d) return d.profit * d.each end, function(d) return M(math.floor(d.profit * d.each)) end },
+  { "Meiste Verkäufe", "Verkäufe/Tag", function(d) return d.each end, function(d) return d.each < 1 and "unter 1" or tostring(math.floor(d.each + 0.5)) end },
+  { "Billigster Einkauf", "Gewinn", function(d) return -d.buy end },
+}
+function build.tips(match)
+  local now, money = GetTime(), FF.PURSE[db.purse] or 0
+  FF.tips, FF.tipCost, FF.tipGain = FF.Tips(money > 0 and money or GetMoney(), function(id) return done["t" .. id] and now - done["t" .. id] < 900 end)
+  for _, c in ipairs(FF.tips) do
+    if match(c.id) then data[#data + 1] = { key = "t" .. c.id, id = c.id, tip = c, n = c.n, c1 = M(c.max), c2 = M(c.n * c.gain), sub = c.n .. " Stück, " .. c.why, subc = c.why == "Feiertag" and PEACH or c.why == "Preis steigt" and GREEN or SOFT } end
+  end
+  return "Kaufe jetzt", "Kaufen bis", "Gewinn gesamt"
+end
 function build.flips(match)
+  local s = FF.FSORT[db.fsort] or FF.FSORT[1]
   local from, budget, now = db.way == 2 and FF.neutral or FF.items, BUDGET[db.budget], GetTime()
   for id in pairs(from) do
     if not (done["f" .. id] and now - done["f" .. id] < 900) then
       local fl = FF.Flip(id, db.way)
       if fl and fl.profit >= 500 and fl.buy <= fl.max and (budget == 0 or fl.buy <= budget) and (db.risk or not fl.risky) and match(id) then
         local note = FF.Note(id)
-        data[#data + 1] = { key = "f" .. id, id = id, score = fl.profit * math.min(fl.sold, 5), c1 = M(fl.max), c2 = M(fl.profit), cc = fl.risky and GREY or GOLD, sub = fl.risky and "riskant" or note, subc = fl.risky and RED or PEACH }
+        fl.each = fl.sold
+        data[#data + 1] = { key = "f" .. id, id = id, score = s[3](fl), c1 = M(fl.max), c2 = s[4] and s[4](fl) or M(fl.profit), cc = fl.risky and GREY or GOLD, sub = fl.risky and "riskant" or note, subc = fl.risky and RED or PEACH }
       end
     end
   end
-  table.sort(data, function(a, b) if a.score == b.score then return a.id < b.id end return a.score > b.score end)
-  return "Item", "Kaufen bis", "Gewinn"
+  -- grüne Ausrüstung mit Namenszusatz, nur wenn wenigstens 10 Silber Gewinn drin sind
+  if db.greens and db.way == 1 then
+    for _, v in ipairs(FF.Variants()) do
+      local fl = FF.Flip(v.id, 1, nil, v.x)
+      if fl and fl.profit >= 1000 and fl.profit <= fl.buy * 3 and fl.buy <= fl.max and (budget == 0 or fl.buy <= budget) then
+        local d = { key = "f" .. v.id .. ":" .. v.no, id = v.id, no = v.no, link = v.link, x = v.x }
+        if match(v.id, nameOf(d)) then
+          fl.each = v.each
+          d.score = s[3](fl); d.c1 = M(fl.max); d.c2 = s[4] and s[4](fl) or M(fl.profit); d.cc = fl.risky and GREY or GOLD
+          d.sub = fl.risky and "riskant, grün mit Zusatz" or "grün mit Zusatz"; d.subc = fl.risky and RED or GREEN
+          data[#data + 1] = d
+        end
+      end
+    end
+  end
+  table.sort(data, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
+  return "Item", "Kaufen bis", s[2]
 end
 function build.buy(match)
   local sum = 0
@@ -673,7 +735,7 @@ function build.buy(match)
     sum = sum + (x and x.mkt * e.n or 0)
     if match(e.id) then
       local dir = x and x.dir or 0
-      data[#data + 1] = { key = "b" .. e.id, id = e.id, n = e.n, index = i, c1 = tostring(e.n), c2 = x and M(x.mkt * e.n) or "–", sub = (dir == 1 or dir == 2) and "wird wohl billiger" or (dir == 5 or dir == 6) and "wird wohl teurer" or nil, subc = dir <= 2 and GREEN or PEACH }
+      data[#data + 1] = { key = "b" .. e.id, id = e.id, n = e.n, max = e.max, index = i, c1 = tostring(e.n), c2 = x and M(x.mkt * e.n) or "–", sub = (dir == 1 or dir == 2) and "wird wohl billiger" or (dir == 5 or dir == 6) and "wird wohl teurer" or nil, subc = dir <= 2 and GREEN or PEACH }
     end
   end
   if #data > 0 then data[#data + 1] = { head = "Alles zusammen", c2 = M(sum) } end
@@ -815,7 +877,7 @@ local function strip()
   end
 end
 
-local EMPTY = { flips = "Gerade keine Flips mit diesen Filtern.", buy = "Die Liste ist leer. Lege Items über „Auf die Einkaufsliste“ hinein.", sell = "Nichts Verkäufliches in den Taschen.", craft = "Kein Rezept gefunden.", chart = "Kein Item gefunden.", book = "Noch keine Verkäufe. Sie zählen ab jetzt, sobald du die Post abholst.", news = "Gerade keine Neuigkeiten." }
+local EMPTY = { tips = "Gerade lohnt sich nichts sicher genug. Schau später noch einmal.", flips = "Gerade keine Flips mit diesen Filtern.", buy = "Die Liste ist leer. Lege Items über „Auf die Einkaufsliste“ hinein.", sell = "Nichts Verkäufliches in den Taschen.", craft = "Kein Rezept gefunden.", chart = "Kein Item gefunden.", book = "Noch keine Verkäufe. Sie zählen ab jetzt, sobald du die Post abholst.", news = "Gerade keine Neuigkeiten." }
 refresh = function(first)
   if not db or not f:IsShown() then return end
   for k, b in pairs(tabs) do b.bg:SetShown(k == tab); color(b.label, k == tab and WHITE or SOFT) end
@@ -827,8 +889,9 @@ refresh = function(first)
   head.t:SetText(a or ""); head.c1:SetText(b or ""); head.c2:SetText(c or ""); hr:SetShown(a ~= nil)
   offset = math.max(0, math.min(offset, #data - ROWS))
   search:SetShown(tab ~= "news")
-  L1:Show(); L2:Show()
-  if tab == "flips" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Set("Filter")
+  L1:Show(); L2:Show(); L3:SetShown(tab == "flips"); search:SetWidth(tab == "flips" and 150 or 210)
+  if tab == "tips" then local b = FF.PURSE[db.purse] or 0; L1:Set("Budget: " .. (b == 0 and "mein Gold" or M(b))); L2:Hide()
+  elseif tab == "flips" then L3:Set((FF.FSORT[db.fsort] or FF.FSORT[1])[1]); L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Set("Filter")
   elseif tab == "sell" then L1:Set(scan and scan.n .. " Items …" or "AH scannen"); L2:Hide()
   elseif tab == "buy" then L1:Set("Import"); L2:Set("Liste: " .. FF.Home().name)
   elseif tab == "craft" then L1:Set(PROF[prof] or prof or "Alle Berufe"); L2:Hide()
@@ -836,6 +899,7 @@ refresh = function(first)
   elseif tab == "book" then L1:Set(db.days == 0 and "Alles" or "Letzte " .. db.days .. " Tage"); L2:Hide()
   else L1:Hide(); L2:Hide() end
   foot:SetText(#data == 0 and (q ~= "" and "Nichts gefunden. Namen laden beim ersten Suchen kurz nach." or EMPTY[tab]) or #data > ROWS and (offset + 1) .. " bis " .. math.min(#data, offset + ROWS) .. " von " .. #data .. ", weiter mit dem Mausrad" or "")
+  if tab == "tips" and #data > 0 then foot:SetText("Einsatz " .. M(FF.tipCost) .. ", möglicher Gewinn " .. M(FF.tipGain)) end
   -- Auswahl behalten oder auf die erste Zeile setzen
   if sel then
     local found
@@ -872,7 +936,11 @@ local function startScan(quiet)
   refresh()
 end
 L1:SetScript("OnClick", function()
-  if tab == "flips" or tab == "sell" then startScan()
+  if tab == "tips" then
+    local t = { { "Budget für den Einkauf" } }
+    for i, b in ipairs(FF.PURSE) do t[#t + 1] = { b == 0 and "mein Gold" or M(b), function() cancelQuote(); db.purse = i; sel = nil; offset = 0; refresh(true) end, db.purse == i } end
+    menu(L1, t)
+  elseif tab == "flips" or tab == "sell" then startScan()
   elseif tab == "buy" then import:Show(); blocker:Show(); pop:Hide(); code:SetText(""); code:SetFocus()
   elseif tab == "craft" then
     local t, seen = { { "Alle Berufe", function() prof = nil; sel = nil; offset = 0; refresh(true) end, not prof } }, {}
@@ -898,6 +966,7 @@ L2:SetScript("OnClick", function()
     for i, b in ipairs(BUDGET) do t[#t + 1] = { b == 0 and "egal" or "bis " .. M(b), function() db.budget = i; again() end, db.budget == i } end
     t[#t + 1] = { "Sonstiges" }
     t[#t + 1] = { db.risk and "Riskante: sichtbar" or "Riskante: ausgeblendet", function() db.risk = not db.risk; again() end, db.risk }
+    t[#t + 1] = { db.greens and "Grüne mit Zusatz: sichtbar" or "Grüne mit Zusatz: ausgeblendet", function() db.greens = not db.greens; again() end, db.greens }
     t[#t + 1] = { db.autoscan and "Automatisch scannen: an" or "Automatisch scannen: aus", function() db.autoscan = not db.autoscan end, db.autoscan }
   elseif tab == "chart" then
     t[1] = { "Sortieren nach" }
@@ -911,10 +980,15 @@ L2:SetScript("OnClick", function()
   menu(L2, t)
 end)
 
+L3:SetScript("OnClick", function()
+  local t = { { "Sortieren nach" } }
+  for i, s in ipairs(FF.FSORT) do t[#t + 1] = { s[1], function() cancelQuote(); db.fsort = i; sel = nil; offset = 0; refresh(true) end, db.fsort == i } end
+  menu(L3, t)
+end)
 -- Klick auf die Spaltenköpfe sortiert, ein zweiter Klick dreht um
-for i, e in ipairs({ { 300, 4, 5 }, { 400, 2, 3 } }) do
+for i, e in ipairs({ { 300, 4, 5, 6, 1 }, { 400, 2, 3, 2, 3 } }) do
   local b = CreateFrame("Button", nil, head); b:SetSize(95, 34); b:SetPoint("LEFT", e[1], 0)
-  b:SetScript("OnClick", function() if tab ~= "chart" then return end cancelQuote(); db.sort = db.sort == e[2] and e[3] or e[2]; sel = nil; offset = 0; refresh(true) end)
+  b:SetScript("OnClick", function() if tab == "chart" then db.sort = db.sort == e[2] and e[3] or e[2] elseif tab == "flips" then db.fsort = db.fsort == e[4] and e[5] or e[4] else return end cancelQuote(); sel = nil; offset = 0; refresh(true) end)
   FF["head" .. i] = b
 end
 
