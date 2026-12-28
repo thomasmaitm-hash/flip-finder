@@ -235,6 +235,7 @@ for i = 1, 9 do
   r.l = text(r, 13.5, SOFT); r.l:SetPoint("LEFT", 0, 0); r.r = text(r, 13.5, WHITE, "RIGHT"); r.r:SetPoint("RIGHT", 0, 0)
   local s = fill(r, { 0.19, 0.2, 0.22 }, 1, "ARTWORK"); s:SetPoint("BOTTOMLEFT", 0, 0); s:SetSize(284, 1); kv[i] = r
 end
+local itemLinks, linkHead = {}, text(info, 12, GREY) -- anklickbare Items unter „Neuigkeiten“
 local box = CreateFrame("Frame", nil, info); box:SetSize(284, 60); local boxBg = fill(box, { 0.23, 0.13, 0.125 }); boxBg:SetAllPoints()
 local boxT, boxB = text(box, 13, RED), text(box, 12.5, { 0.9, 0.86, 0.85 })
 boxT:SetPoint("TOPLEFT", 12, -9); boxB:SetPoint("TOPLEFT", 12, -26); boxB:SetWidth(260); boxB:SetWordWrap(true)
@@ -287,6 +288,8 @@ body = function()
   dEdge:SetShown(item or tab == "news" and d ~= nil); dIcon:SetShown(dEdge:IsShown()); big:SetShown(tab == "book"); box:Hide()
   for i = 1, 3 do setButton(i) end
   for _, r in ipairs(kv) do r:Hide() end
+  for _, b in ipairs(itemLinks) do b:Hide() end
+  linkHead:SetText("")
   inp:SetPoint("BOTTOMLEFT", 22, tab == "craft" and 68 or 122); qL:SetText(tab == "craft" and "Wie viele willst du herstellen?" or "Anzahl")
   dName:ClearAllPoints(); dSub:ClearAllPoints(); dName:SetText(""); dSub:SetText(""); clearChart()
   if tab == "book" then dSub:SetPoint("TOPLEFT", 22, -22); D_.book() return end
@@ -434,12 +437,47 @@ function D_.book()
   setLines({ { "Verkauft für", M(r.inn) }, { "AH-Gebühren", M(-r.fee) }, { "Gewinn", M(r.profit), r.profit < 0 and RED or GOLD }, { "Einkäufe", M(r.out) }, { "Ohne bekannten Einkauf", M(r.own) } })
   setBox("So wird gerechnet", "Ware zählt erst beim Verkauf. Selbst Gesammeltes oder Hergestelltes steht extra, weil der Einkaufspreis fehlt.", "info")
 end
+-- sucht das Item auf Blizzards Kaufseite, so als hätte der Spieler den Namen eingetippt
+function FF.SearchAH(id)
+  local name, a = itemName(id), AuctionHouseFrame
+  if not atAH or not a or not a.SearchBar or not a.BuyTab then say("Öffne zuerst das Auktionshaus, dann sucht ein Klick das Item.") return end
+  if not name then say("Der Name wird noch geladen. Klicke gleich noch einmal.") return end
+  f:Hide()
+  a.BuyTab:Click()
+  local list = a.GetCategoriesList and a:GetCategoriesList()
+  if list and list.SetSelectedCategory then list:SetSelectedCategory(nil) end -- sonst sucht es nur in der gewählten Kategorie
+  a.SearchBar:SetSearchText(name)
+  a.SearchBar.SearchButton:Click()
+end
+local function itemLink(i)
+  local b = itemLinks[i]
+  if b then return b end
+  b = CreateFrame("Button", nil, info); b:SetSize(284, 27); itemLinks[i] = b
+  local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetColorTexture(1, 1, 1, 0.08); hl:SetAllPoints()
+  b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(20, 20); b.icon:SetPoint("LEFT", 2, 0); b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  b.name, b.price = text(b, 13.5, WHITE), text(b, 13, WHITE, "RIGHT")
+  b.name:SetPoint("LEFT", 29, 0); b.name:SetWidth(165); b.name:SetWordWrap(false); b.price:SetPoint("RIGHT", -2, 0)
+  local s = fill(b, { 0.19, 0.2, 0.22 }, 1, "ARTWORK"); s:SetPoint("BOTTOMLEFT", 0, 0); s:SetSize(284, 1)
+  b:SetScript("OnClick", function(self) FF.SearchAH(self.id) end)
+  b:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetItemByID(self.id); GameTooltip:Show() end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
 function D_.news(d)
   dSub:SetText(d.span); dName:SetWidth(228)
   yPos = -76; setBox(d.kind, d.body, "info"); yPos = yPos - 14 - box:GetHeight() - 10
-  local t = {}
-  for i, id in ipairs(d.ids or {}) do if i <= 7 then local x = FF.items[id]; local w, c = word(x); t[i] = { itemName(id) or "lädt …", (x and M(x.mkt) .. "  " or "") .. (x and x.dir > 0 and w or ""), c } end end
-  setLines(t)
+  local ids = d.ids or {}
+  if #ids == 0 then return end
+  linkHead:ClearAllPoints(); linkHead:SetPoint("TOPLEFT", 22, yPos)
+  linkHead:SetText(atAH and "Anklicken, um im Auktionshaus zu suchen" or "Am Auktionshaus anklicken, um zu suchen")
+  yPos = yPos - 20
+  for i = 1, math.min(#ids, 12) do
+    local b, id = itemLink(i), ids[i]
+    local x = FF.items[id]
+    b.id = id; b.icon:SetTexture(C_Item.GetItemIconByID(id) or 134400)
+    b.name:SetText(itemName(id) or "lädt …"); color(b.name, quality(id)); b.price:SetText(x and M(x.mkt) or "")
+    b:ClearAllPoints(); b:SetPoint("TOPLEFT", 22, yPos); b:Show(); yPos = yPos - 27
+  end
 end
 
 -- ---------- Verbindung zum Auktionshaus ----------

@@ -10,9 +10,9 @@
    - Deutsch, ein bis zwei kurze Sätze mit höchstens 160 Zeichen (Feiertage 200), keine Zeichen `|`, `"` oder `\`. Item-IDs aus `https://umbralmarket.com/api/forever/v1/items?region=eu&set=B&faction=alliance&loc=de`, höchstens 12 je Zeile.
    - Preiswirkung nur nennen, wenn sie in den Kursen gemessen ist. Sonst „Wirkung offen“ schreiben. Gerüchte und Daten vom Testserver weglassen.
    - Laufzeit meist 2 bis 4 Wochen. Abgelaufene N-Zeilen löschen, die Kopfzeilen behalten.
-4. Einkaufshinweise zu Feiertagen: `KURSDATEN=<derselbe Ordner> python3 modell/feiertage.py` zeigt alles, was in den nächsten 28 Tagen beginnt.
-   - **28 Tage vorher (ERSTER HINWEIS):** Termin per Websuche gegenprüfen, dann dem Nutzer melden: Feiertag, Beginn und jede Ware mit LOHNT (deutscher Name, Preis jetzt, Kaufen bis, erwartet zum Start, Verkäufe am Tag). Dazu eine N-Zeile in `news.txt` vom heutigen Tag bis zum Beginn, ohne Preise und mit den Item-IDs. Lohnt sich nichts, das in einem Satz sagen.
-   - **14 Tage vorher (ERINNERUNG):** Waren mit LOHNT mit neuen Preisen noch einmal melden. Beim Jahrmarkt im Dezember 2026 war das der billigste Zeitpunkt. An den übrigen Tagen nichts dazu melden.
+4. Einkaufshinweise zu Feiertagen: `KURSDATEN=<derselbe Ordner> python3 modell/feiertage.py` zeigt alles, was in den nächsten 14 Tagen beginnt.
+   - **14 Tage vorher (HINWEIS HEUTE):** Termin per Websuche gegenprüfen, dann dem Nutzer melden: Feiertag, Beginn und jede Ware mit LOHNT (deutscher Name, Preis jetzt, Kaufen bis, erwartet zum Start, Verkäufe am Tag). Dazu eine N-Zeile in `news.txt` vom heutigen Tag bis zum Beginn, ohne Preise und mit den Item-IDs. Lohnt sich nichts, das in einem Satz sagen.
+   - Zwei Wochen sind so gewünscht: Beim Jahrmarkt im Dezember 2026 war das der billigste Zeitpunkt. An den übrigen Tagen nichts dazu melden.
    - Ist ein Lauf ausgefallen, den Hinweis am nächsten Tag nachholen. Ob er schon kam, zeigt die N-Zeile oder das Gespräch.
    - **Nach jedem Feiertag**, etwa 18 Tage nach dem Beginn: mit `feiertage.py messen <Beginn> <IDs>` nachmessen und die Faktoren in `feiertage.txt` anpassen (Durchschnitt aller Messungen). Waren unter Faktor 1.4 streichen. Neue Waren nur mit Messung in mindestens 6 von 8 Häusern oder als „Vermutung“ gekennzeichnet melden.
    - `feiertage.txt` für mindestens 10 Wochen im Voraus füllen: neue Termine aus dem Spielkalender von Forever, zwei Quellen vergleichen. Winterhauch ab 15.12. mit 6889=4 (Kleines Ei, 2026 gemessen) eintragen.

@@ -1,4 +1,4 @@
-"""Zeigt Feiertage der nächsten 28 Tage und welche Waren sich als Einkauf lohnen.
+"""Zeigt Feiertage der nächsten 14 Tage und welche Waren sich als Einkauf lohnen.
 Aufruf: KURSDATEN=<Ordner, den train.py gefüllt hat> python3 modell/feiertage.py [Datum JJJJ-MM-TT]
         ... feiertage.py messen JJJJ-MM-TT ID,ID,...   misst die Wirkung eines gelaufenen Feiertags
 Lädt nichts herunter. Preise in Kupfer, Median der acht EU-Häuser. Data by Umbral Market."""
@@ -33,8 +33,8 @@ def upcoming(today):
     rows = [p for p in rows if len(p) == 5]
     for p in rows:
         left = (day(p[0]) - today).days
-        if not 0 < left <= 28: continue
-        print(f'\n{p[2]} {p[0]} bis {p[1]} (in {left} Tagen, {p[3]})', 'ERSTER HINWEIS' if left == 28 else 'ERINNERUNG' if left == 14 else '')
+        if not 0 < left <= 14: continue
+        print(f'\n{p[2]} {p[0]} bis {p[1]} (in {left} Tagen, {p[3]})', 'HINWEIS HEUTE' if left == 14 else '')
         # Tage rund um denselben Feiertag zählen nicht zum normalen Preis
         busy = [(day(q[0]) - D(7), day(q[1]) + D(3)) for q in rows if q[2] == p[2]]
         if not p[4]: print('  keine lohnende Ware bekannt')
