@@ -165,7 +165,28 @@ end
 -- Ausrüstung mit Namenszusatz („des Bären“) und seltene Ware: Werte wie in FF.items oder nil, dazu ob die Variante erkannt wurde.
 -- Die Variante steht als Zahl im Link des Items. Wird genau sie nicht angeboten, fehlt minp, und es zählt der Verkaufsschnitt aller Varianten.
 local rare = {}
-function FF.Variant(id, link)
+-- Üblicher Preis einer Variante. Die Quelle kennt nur den Verkaufsschnitt aller Varianten zusammen; er wird danach
+-- verschoben, wie teuer die Variante im Vergleich zu den anderen angeboten wird, höchstens auf das Halbe oder Doppelte.
+local function middle(t) table.sort(t); return t[math.ceil(#t / 2)] end
+local function variantTarget(med, mid, avg)
+  if not avg then return med end
+  return math.floor(math.min(med, avg * (mid and mid > 0 and math.max(0.5, math.min(2, med / mid)) or 1)) + 0.5)
+end
+local function variantLink(id, no) return ("item:%s::::::::%d::::1:%s"):format(id, UnitLevel("player") or 1, no) end
+-- Variante über den sichtbaren Namen („… des Bären“), wenn der Link sie nicht verrät
+local function byName(id, v, name)
+  if not v.names or not v.full then
+    v.names, v.full = {}, true
+    for no in pairs(v.list) do
+      if no ~= "0" then
+        local n = C_Item.GetItemInfo(variantLink(id, no))
+        if n then v.names[n] = no else v.full = false end
+      end
+    end
+  end
+  return v.names[name]
+end
+function FF.Variant(id, link, name)
   if rare.key ~= FF.key then rare = { key = FF.key } end
   local v = rare[id]
   if v == nil then
@@ -180,22 +201,32 @@ function FF.Variant(id, link)
         v.sold, v.avg = math.floor(tonumber(sold) + 0.5), tonumber(avg)
       end
       if a then
-        for no, minp, mkt, med in all:sub(b + 1, all:find(";", b, true) - 1):gmatch("(%d+):(%d+):(%d+):(%d+)") do
-          v.list[no] = { minp = tonumber(minp), mkt = tonumber(mkt), med = tonumber(med) }
+        for no, minp, mkt, med, qty in all:sub(b + 1, all:find(";", b, true) - 1):gmatch("(%d+):(%d+):(%d+):(%d+):?(%d*)") do
+          if no ~= "0" then v.meds = v.meds or {}; table.insert(v.meds, tonumber(med)) end
+          v.list[no] = { minp = tonumber(minp), mkt = tonumber(mkt), med = tonumber(med), qty = tonumber(qty) }
         end
       end
     end
+    if v and v.meds then v.mid = middle(v.meds) end
     rare[id] = v
   end
   if not v then return nil end
   local hit
   local numbers = type(link) == "string" and link:match("item:%d+:([%-%d:]*)")
   if numbers then for no in numbers:gmatch("%d+") do hit = hit or no ~= "0" and v.list[no] or nil end end
-  local known = hit ~= nil
+  -- dieselbe Endung gibt es unter mehreren Nummern
+  local ending
+  if not hit and numbers and D.suffix then
+    for no in numbers:gmatch("%d+") do ending = ending or D.suffix[no] end
+    if ending then for no, e in pairs(v.list) do if D.suffix[no] == ending and (not hit or e.minp < hit.minp) then hit = e end end end
+  end
+  if not hit and not ending and name and next(v.list) then local no = byName(id, v, name); hit = no and v.list[no] end
+  local known = hit ~= nil or ending ~= nil
+  local mixed = not known and next(v.list, v.list["0"] and "0" or nil) ~= nil
   hit = hit or v.list["0"]
-  local target = hit and (v.avg and math.min(hit.med, v.avg) or hit.med) or v.avg
+  local target = hit and variantTarget(hit.med, known and v.mid, v.avg) or v.avg
   if not target then return nil end
-  return { minp = hit and hit.minp, mkt = hit and hit.mkt or target, target = target, sold = v.sold, dir = 0, lo = 0, hi = 0, rare = true }, known
+  return { minp = hit and hit.minp, mkt = hit and hit.mkt or target, target = target, sold = v.sold, dir = 0, lo = 0, hi = 0, rare = true, qty = hit and hit.qty, mixed = mixed, safe = math.min(target, v.avg or target) }, known
 end
 -- Alle Varianten mit Namenszusatz im eigenen Haus: { id, no, link, x = Werte wie in FF.items, each = Verkäufe pro Tag und Variante }
 local variants = {}
@@ -208,10 +239,13 @@ function FF.Variants()
     local s, all = sales[id], {}
     if s and s[1] >= 1 then
       for no, minp, mkt, med, qty in list:gmatch("(%d+):(%d+):(%d+):(%d+):?(%d*)") do
-        if no ~= "0" then all[#all + 1] = { id = tonumber(id), no = no, link = ("item:%s::::::::%d::::1:%s"):format(id, UnitLevel("player") or 1, no),
-          x = { minp = tonumber(minp), mkt = tonumber(mkt), target = math.min(tonumber(med), s[2]), sold = math.floor(s[1] + 0.5), dir = 0, lo = 0, hi = 0, rare = true, qty = tonumber(qty) } } end
+        if no ~= "0" then all[#all + 1] = { id = tonumber(id), no = no, link = variantLink(id, no),
+          x = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(med), sold = math.floor(s[1] + 0.5), dir = 0, lo = 0, hi = 0, rare = true, qty = tonumber(qty) } } end
       end
-      for _, v in ipairs(all) do v.each = s[1] / #all; variants[#variants + 1] = v end
+      local meds = {}
+      for i, v in ipairs(all) do meds[i] = v.x.target end
+      local mid = #all > 0 and middle(meds)
+      for _, v in ipairs(all) do v.x.target = math.min(variantTarget(v.x.target, mid, s[2]), s[2]); v.each = s[1] / #all; variants[#variants + 1] = v end
     end
   end
   return variants
@@ -293,6 +327,22 @@ function FF.Craft(r)
   end
   local p = FF.items[r.id]
   return cost, p and FF.Net(math.min(p.mkt, p.target) * r.qty) - cost or nil
+end
+-- Herstellungskosten pro Stück zum Marktwert. Zutaten, die nicht im Auktionshaus sind, werden wenn möglich selbst
+-- hergestellt gerechnet; was gar nicht zu kaufen ist, steht im zweiten Wert als { id, anzahl }.
+function FF.MakeCost(id, deep)
+  local best, bestOut
+  for _, r in ipairs(FF.byProduct[id] or {}) do
+    local cost, out = 0, {}
+    for _, z in ipairs(r.reagents) do
+      local i, c, o = FF.items[z[1]], nil, nil
+      if i then c = i.mkt elseif (deep or 0) < 2 then c, o = FF.MakeCost(z[1], (deep or 0) + 1); if o and #o > 0 then c = nil end end
+      if c then cost = cost + c * z[2] else out[#out + 1] = z end
+    end
+    cost = cost / r.qty
+    if #r.reagents > 0 and (not best or #out < #bestOut or #out == #bestOut and cost < best) then best, bestOut = cost, out end
+  end
+  return best, bestOut
 end
 function FF.BestRecipe(id)
   local best, bc

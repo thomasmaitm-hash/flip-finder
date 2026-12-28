@@ -287,6 +287,7 @@ end
 local dEdge = fill(info, WHITE, 0.8, "ARTWORK"); dEdge:SetSize(44, 44); dEdge:SetPoint("TOPLEFT", 22, -22)
 local dIcon = info:CreateTexture(nil, "OVERLAY"); dIcon:SetSize(42, 42); dIcon:SetPoint("CENTER", dEdge, "CENTER", 0, 0); dIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 local dName, dSub = text(info, 17, WHITE), text(info, 13, SOFT)
+FF.make = text(info, 12, GREY); FF.make:SetPoint("TOPLEFT", 78, -64); FF.make:SetWidth(228)
 local big = text(info, 32, GOLD); big:SetPoint("TOPLEFT", 22, -42)
 local kv = {}
 for i = 1, 9 do
@@ -351,7 +352,7 @@ body = function()
   for i = 1, 3 do setButton(i) end
   for _, r in ipairs(kv) do r:Hide() end
   for _, b in ipairs(itemLinks) do b:Hide() end
-  linkHead:SetText("")
+  linkHead:SetText(""); FF.make:SetText("")
   inp:SetPoint("BOTTOMLEFT", 22, tab == "craft" and 68 or 122); qL:SetText(tab == "craft" and "Wie viele willst du herstellen?" or "Anzahl")
   dName:ClearAllPoints(); dSub:ClearAllPoints(); dName:SetText(""); dSub:SetText(""); clearChart()
   if tab == "book" then dSub:SetPoint("TOPLEFT", 22, -22); D_.book() return end
@@ -366,6 +367,10 @@ body = function()
   if tab == "news" then D_.news(d) return end
   local x = d.x or d.id and FF.items[d.id]
   dSub:SetText(x and ((d.no and "Alle Varianten: " or "") .. x.sold .. " Verkäufe pro Tag") or "Keine Verkaufsdaten")
+  if d.id and tab ~= "craft" then
+    local t, cheap = FF.MakeText(d.id, x)
+    if t then FF.make:SetText("Herstellen kostet " .. t); color(FF.make, cheap and GREEN or GREY) end
+  end
   local tall = tab == "chart"
   local height = tall and 170 or (tab == "sell" or tab == "buy" or tab == "tips" or tab == "flips") and 60 or 90
   local dir = x and FF.DIR[x.dir]
@@ -376,6 +381,16 @@ body = function()
   end
   yPos = -86 - height - 26
   D_[tab](d, x)
+end
+-- Text der Herstellungskosten oder nil, dazu ob Selbermachen billiger als Kaufen ist
+function FF.MakeText(id, x)
+  local cost, out = FF.MakeCost(id)
+  if not cost then return nil end
+  local buy = x and (x.minp or x.mkt)
+  if #out == 0 then return M(cost), buy and cost < buy end
+  local name = itemName(out[1][1]) or "lädt …"
+  local rest = (#out > 1 and "ohne " .. name .. " u. a." or "ohne " .. name)
+  return cost > 0 and M(cost) .. " (" .. rest .. ")" or "Zutaten nicht im AH", false
 end
 local function noteBox(d, x, selling)
   local t, b = FF.Note(d.id)
@@ -491,7 +506,7 @@ function D_.sell(d, x)
     return
   end
   local o, paid, price = live and live.offers[1], FF.Paid(d.id), FF.Parse(priceBox:GetText())
-  local n, t = math.min(qty(), d.n), { { "Billigstes Angebot", o and M(o[1]) or live and "keins" or x and M(x.minp) or "–" } }
+  local n, t = math.min(qty(), d.n), { { "Billigstes Angebot", o and M(o[1]) or live and "keins" or x and x.minp and M(x.minp) or "–" } }
   if paid then
     t[2] = { "Du hast bezahlt", M(paid) }
     if price then local g = FF.Net(price) - paid; t[3] = { "Gewinn pro Stück", M(g), g < 0 and RED or WHITE }; t[4] = { "Gewinn für " .. n .. " Stück", M(g * n), g < 0 and RED or GOLD } end
@@ -666,7 +681,7 @@ local function readResults(isCommodity)
     table.sort(t, function(a, b) return a[1] < b[1] end)
   end
   live = { commodity = isCommodity, offers = t }
-  local x, plain = FF.items[sel.id], isCommodity or (sel.itemKey.itemSuffix or 0) == 0
+  local x, plain = sel.x or FF.items[sel.id], isCommodity or (sel.itemKey.itemSuffix or 0) == 0
   if t[1] and plain then
     FF.low[sel.id] = t[1][1]
     -- Preise aus dem Blackwater-AH gehören nicht zum eigenen Haus
@@ -796,6 +811,7 @@ function build.found()
   for _, r in ipairs(FF.find.rows) do
     local k, info = r.itemKey, AH.GetItemKeyInfo(r.itemKey)
     local x = (k.itemSuffix or 0) == 0 and FF.items[k.itemID] or nil
+    if not x and info then local v, known = FF.Variant(k.itemID, nil, info.itemName); x = known and v or nil end
     local cheap = x and r.minPrice <= x.mkt * 0.8
     data[#data + 1] = { key = "s" .. k.itemID .. ":" .. (k.itemLevel or 0) .. ":" .. (k.itemSuffix or 0), id = k.itemID, name = info and info.itemName, icon = info and info.iconFileID, itemKey = k, found = true, x = x, plain = (k.itemSuffix or 0) == 0,
       c1 = tostring(r.totalQuantity), c2 = M(r.minPrice), minPrice = r.minPrice, sub = cheap and "günstig" or nil, subc = GREEN }
@@ -854,7 +870,8 @@ function build.sell(match)
           local d = seen[c.hyperlink]
           if d then d.n = d.n + c.stackCount
           else
-            local x = FF.items[c.itemID]
+            local v, known = FF.Variant(c.itemID, c.hyperlink, c.hyperlink:match("%[(.-)%]"))
+            local x = known and v or FF.items[c.itemID] or v
             d = { key = "s" .. c.hyperlink, id = c.itemID, n = c.stackCount, name = c.hyperlink:match("%[(.-)%]"), loc = loc, itemKey = atAH and AH.GetItemKeyFromItem(loc) or nil, x = x }
             seen[c.hyperlink] = d; bags[#bags + 1] = d
           end
@@ -864,7 +881,7 @@ function build.sell(match)
   end
   for _, d in ipairs(bags) do
     local x = d.x
-    d.c1, d.c2, d.score = tostring(d.n), x and M(x.minp) or "–", x and x.minp * d.n or 0
+    d.c1, d.c2, d.score = tostring(d.n), x and M(x.minp or x.target) or "–", x and (x.minp or x.target) * d.n or 0
     if x and (x.dir == 1 or x.dir == 2) then d.sub, d.subc = "fällt wohl, jetzt verkaufen", RED elseif x and x.dir >= 5 then d.sub, d.subc = "steigt wohl, warten", GREEN end
   end
   table.sort(bags, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
@@ -1510,7 +1527,10 @@ local function addInfo(tt, id, link)
   if not id or not db or not FF.items then return false end
   local bound = isBound(tt, id, link)
   local x = FF.items[id]
-  local v, known = FF.Variant(id, link)
+  local title = tt:GetName() and _G[tt:GetName() .. "TextLeft1"]
+  title = title and title:GetText()
+  if issecretvalue and issecretvalue(title) then title = nil end
+  local v, known = FF.Variant(id, link, title)
   if v and (known or not x) then x = v end
   if bound then x = nil end
   local ench, mat = FF.Disenchant(link or id)
@@ -1518,7 +1538,9 @@ local function addInfo(tt, id, link)
   -- Ausrüstung ab grün bekommt immer eine Antwort, auch wenn nichts bekannt ist
   local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id)
   local gear = (class == 2 or class == 4) and (C_Item.GetItemQualityByID(link or id) or 0) >= 2
-  if not x and not ench and (bound or not gear) then return false end
+  local make, cheap
+  if not bound then make, cheap = FF.MakeText(id, x) end
+  if not x and not ench and not make and (bound or not gear) then return false end
   local function row(l, v, c) c = c or WHITE; tt:AddDoubleLine(l, v, SOFT[1], SOFT[2], SOFT[3], c[1], c[2], c[3]) end
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
@@ -1529,22 +1551,49 @@ local function addInfo(tt, id, link)
     if x and x.sold > 0 then row("Besser", ench > sale and "entzaubern" or "verkaufen", ench > sale and GOLD or GREEN) end
   end
   if bound then return true end
+  if make then row("Herstellungskosten", make, cheap and GREEN or nil) end
   if not x then row("Marktwert", "keine Daten", GREY) return true end
-  row("Marktwert", M(x.mkt)); row("Günstigstes Angebot", x.minp and M(x.minp) or "gerade keins", x.minp and WHITE or GREY)
-  local fl = FF.Flip(id, 1, nil, x)
+  row(x.mixed and "Marktwert (alle Varianten)" or "Marktwert", M(x.mkt)); row("Günstigstes Angebot", x.minp and M(x.minp) or "gerade keins", x.minp and WHITE or GREY)
+  -- gekauft wird bei Varianten nur auf den gemeinsamen Verkaufsschnitt hin, nicht auf den geschätzten höheren Preis
+  local careful = x
+  if x.safe and x.safe < x.target then careful = {}; for k, e in pairs(x) do careful[k] = e end; careful.target = x.safe end
+  local fl = FF.Flip(id, 1, nil, careful)
   if not fl then row("Verkaufen für", M(x.target)) end
   if fl then
-    row("Kaufen bis", M(fl.max)); row("Verkaufen für", M(fl.target))
+    row("Kaufen bis", M(fl.max)); row("Verkaufen für", M(x.target))
     row(fl.risky and "Flip-Gewinn (riskant)" or "Flip-Gewinn", fl.profit > 0 and M(fl.profit) or "lohnt nicht", fl.risky and RED or fl.profit > 0 and GOLD or GREY)
   end
-  row(known and "Verkäufe pro Tag (alle Varianten)" or "Verkäufe pro Tag", x.sold > 0 and tostring(x.sold) or "weniger als 1")
+  row((known or x.mixed) and "Verkäufe pro Tag (alle Varianten)" or "Verkäufe pro Tag", x.sold > 0 and tostring(x.sold) or "weniger als 1")
   local w, c = word(x); row("Prognose", w, c)
   if x.dir > 0 then row("In 3 Tagen etwa", M(x.lo) .. " bis " .. M(x.hi), c) end
   local paid = FF.Paid(id); if paid then row("Du hast bezahlt", M(paid)) end
-  local r = FF.BestRecipe(id); if r then row("Material zum Herstellen", M(FF.Craft(r) / r.qty)) end
   local nt, nb = FF.Note(id); if nt then tt:AddLine(nt .. ": " .. nb, PEACH[1], PEACH[2], PEACH[3], true) end
-  if not known then addGraph(tt, id) end
+  if not known and not x.mixed then addGraph(tt, id) end
   return true
+end
+-- Vollständiger Link des gezeigten Items, nur er verrät „des Bären“. Im Beutel nennt das Spiel statt des Links oft nur
+-- die Kennung (guid). Ein Link mit anderer ID gehört zum Ergebnis eines Rezepts und zählt nicht.
+function FF.LinkOf(tt, d, link)
+  if not d then return link end
+  local function good(l)
+    if issecretvalue and issecretvalue(l) then return nil end
+    return type(l) == "string" and tonumber(l:match("item:(%d+)")) == d.id and l or nil
+  end
+  local function try(fn, ...)
+    if not fn then return nil end
+    local ok, a, b = pcall(fn, ...)
+    return ok and (good(a) or good(b)) or nil
+  end
+  local guid = d.guid
+  if issecretvalue and issecretvalue(guid) then guid = nil end
+  local l = guid and try(C_Item.GetItemLinkByGUID, guid) or good(link)
+  local info = tt.processingInfo
+  local a = type(info) == "table" and info.getterArgs
+  if not l and type(a) == "table" then
+    local get = ({ GetBagItem = C_Container.GetContainerItemLink, GetInventoryItem = GetInventoryItemLink, GetLootItem = GetLootSlotLink, GetLootRollItem = GetLootRollItemLink })[info.getterName]
+    l = try(get, a[1], a[2])
+  end
+  return l or try(tt.GetItem, tt)
 end
 -- Die angelegten Taschen selbst bleiben ohne Preise, eine gleiche Tasche zum Verkaufen im Beutel nicht
 function FF.IsWornBag(tt, d)
@@ -1567,7 +1616,7 @@ TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, 
   local link = d and d.hyperlink
   if issecretvalue and issecretvalue(link) then link = nil end
   if tt == GameTooltip and FF.IsWornBag(tt, d) then return end
-  addInfo(tt, id, link)
+  addInfo(tt, id, FF.LinkOf(tt, d, link))
 end)
 -- Lootfenster und Würfelfenster: Fehlen die Zeilen dort, kommen sie über den Link des Items dazu
 local function hasInfo(tt)
