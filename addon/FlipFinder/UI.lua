@@ -328,7 +328,10 @@ local function setBox(titel, body, kind)
 end
 local function word(x) local d = x and FF.DIR[x.dir]; if not d then return "keine Prognose", GREY end return d[1], d[2] < 0 and RED or d[2] > 0 and GREEN or GREY end
 local function qty() return math.max(1, tonumber(qtyBox:GetText()) or 1) end
-local function openAH() setButton(1, atAH and "Preis wird geprüft …" or "Nur im Auktionshaus möglich", nil, false) end
+local function openAH()
+  if atAH and sel and sel.late then setButton(1, "Keine Antwort, noch einmal", function() FF.Again() end) return end
+  setButton(1, atAH and "Preis wird geprüft …" or "Nur im Auktionshaus möglich", nil, false)
+end
 
 -- Mengenwahl beim Kaufen: weniger, mehr, Vorschlag übernehmen
 local function setQty(n) if stage and stage.sent then return end cancelQuote(); qtyBox:SetText(tostring(math.max(1, math.min(99999, n)))); if sel then sel.own = true end detail() end
@@ -559,13 +562,45 @@ end
 -- ---------- Verbindung zum Auktionshaus ----------
 local pending, scan
 local function send(fn) if AH.IsThrottledMessageSystemReady() then fn() else pending = fn end end
-local function query()
+-- Schlüssel eines Items im Auktionshaus. Ausrüstung findet das Spiel nur mit der richtigen Gegenstandsstufe;
+-- der letzte Scan kennt sie sicher, sonst hilft die Stufe des Items. nil = die Daten des Items fehlen noch.
+FF.keys = {}
+function FF.KeyOf(id)
+  if FF.keys[id] then return FF.keys[id] end
+  local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id)
+  if class ~= 2 and class ~= 4 then return AH.MakeItemKey(id) end
+  local _, _, _, level = C_Item.GetItemInfo(id)
+  if not level then C_Item.RequestLoadItemDataByID(id) return nil end
+  return AH.MakeItemKey(id, level)
+end
+local query
+-- Manche Antworten hat das Spiel schon und meldet sie nicht noch einmal
+function FF.ReadHeld()
+  local info = sel.itemKey and AH.GetItemKeyInfo(sel.itemKey)
+  if info and info.isCommodity then
+    if (AH.GetCommoditySearchResultsQuantity(sel.id) or 0) > 0 then FF.Read(true) return true end
+  elseif info and AH.HasSearchResults(sel.itemKey) then FF.Read(false) return true end
+  return false
+end
+query = function(try)
   live = nil
   if not atAH or not sel or not sel.id or sel.no or sel.auction or not (tab == "tips" or tab == "flips" or tab == "buy" or tab == "sell") then return end
-  local key = sel.itemKey or AH.MakeItemKey(sel.id)
+  try = try or 1
+  local id, key = sel.key, sel.itemKey or FF.KeyOf(sel.id)
+  local function waiting() return atAH and sel and sel.key == id and not live and not stage end
+  sel.late = nil
+  -- Solange das Spiel das Item nicht kennt, beantwortet es die Anfrage nicht
+  if not key or not AH.GetItemKeyInfo(key) then
+    if try < 20 then C_Timer.After(0.25, function() if waiting() then query(try + 1) end end)
+    else sel.late = true; detail() end
+    return
+  end
   sel.itemKey = key
+  C_Timer.After(2, function() if waiting() then FF.ReadHeld() end end)
+  C_Timer.After(8, function() if waiting() and not FF.ReadHeld() then sel.late = true; detail() end end)
   send(function() AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false) end)
 end
+function FF.Again() query(); detail() end
 function FF.QueryOwned() if atAH then C_Timer.After(0.2, function() if atAH then AH.QueryOwnedAuctions({}) end end) end end
 function FF.Select(d, index)
   cancelQuote()
@@ -624,6 +659,7 @@ local function readResults(isCommodity)
   end
   detail()
 end
+FF.Read = readResults
 
 -- Kaufen: ein Klick. Handelsware wird nur zum Preis auf dem Knopf (oder billiger) bestätigt, sonst fragt das Addon noch einmal.
 function FF.Buy(n, sum)
@@ -999,7 +1035,7 @@ local function scanStep(results)
     local id = r.itemKey.itemID
     if r.minPrice and r.minPrice > 0 and r.itemKey.itemSuffix == 0 and r.totalQuantity > 0 then
       if not scan.p[id] then scan.n = scan.n + 1 end
-      scan.p[id] = math.min(scan.p[id] or math.huge, r.minPrice)
+      if r.minPrice < (scan.p[id] or math.huge) then scan.p[id] = r.minPrice; FF.keys[id] = r.itemKey end
     end
   end
   if tab == "flips" or tab == "sell" then L1:Set(scan.n .. " Items …") end
