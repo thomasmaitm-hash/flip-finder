@@ -964,6 +964,33 @@ local function embed()
   if f:IsShown() then f:Hide() end
   embedded = true; f:Show(); lookSelected()
 end
+-- Der Reiter steht rechts neben allen Reitern, auch denen anderer Addons. Mit der Maus gezogen bleibt er, wo der Spieler ihn hinlegt.
+local dragging
+local function placeTab()
+  if not ahTab or dragging then return end
+  local last = AuctionHouseFrame.AuctionsTab
+  local s = last:GetEffectiveScale()
+  local left, right, top, bottom = last:GetLeft(), last:GetRight(), last:GetTop(), last:GetBottom()
+  if not left or not right then return end
+  local offset = -15
+  if db.tabX then offset = db.tabX else
+    local far = right
+    local function look(p, depth)
+      for _, c in ipairs({ p:GetChildren() }) do
+        if c ~= ahTab and not (c.IsForbidden and c:IsForbidden()) and c:IsVisible() then
+          local l, rr, t, b = c:GetLeft(), c:GetRight(), c:GetTop(), c:GetBottom()
+          if l and rr and t and b and c:IsObjectType("Button") then
+            local k = c:GetEffectiveScale() / s
+            l, rr, t, b = l * k, rr * k, t * k, b * k
+            if c ~= last and l > left + 5 and rr > far and rr - l < 300 and t - b < 60 and t > bottom + 4 and b < top - 4 then far = rr; offset = far - right + 2 end
+          elseif depth > 0 then look(c, depth - 1) end
+        end
+      end
+    end
+    look(AuctionHouseFrame, 2)
+  end
+  ahTab:ClearAllPoints(); ahTab:SetPoint("LEFT", last, "RIGHT", offset, 0)
+end
 local function addTab()
   local a = AuctionHouseFrame
   if ahTab or not a or not a.AuctionsTab then return ahTab ~= nil end
@@ -972,6 +999,17 @@ local function addTab()
   b:SetText("Market Goblin"); b:SetPoint("LEFT", a.AuctionsTab, "RIGHT", -15, 0)
   b:Hide(); b:Show(); PanelTemplates_DeselectTab(b)
   b:SetScript("OnClick", embed)
+  b:RegisterForDrag("LeftButton")
+  b:SetScript("OnDragStart", function(self)
+    local start, from = GetCursorPosition(), self:GetLeft() - a.AuctionsTab:GetRight()
+    dragging = true
+    self:SetScript("OnUpdate", function()
+      db.tabX = from + (GetCursorPosition() - start) / self:GetEffectiveScale()
+      self:ClearAllPoints(); self:SetPoint("LEFT", a.AuctionsTab, "RIGHT", db.tabX, 0)
+    end)
+  end)
+  local function drop(self) dragging = nil; self:SetScript("OnUpdate", nil) end
+  b:SetScript("OnDragStop", drop); b:HookScript("OnHide", drop)
   for _, k in ipairs({ "BuyTab", "SellTab", "AuctionsTab" }) do if a[k] then a[k]:HookScript("OnClick", function() if embedded then f:Hide() end end) end end
   -- Rechtsklick auf Ware in der Tasche öffnet Blizzards Verkaufsseite
   hooksecurefunc(a, "SetDisplayMode", function(_, mode)
@@ -1114,6 +1152,8 @@ function E.AUCTION_HOUSE_SHOW()
     if tries < 20 then C_Timer.After(0.1, try) elseif not f:IsShown() then f:Show() end
   end
   C_Timer.After(0, try)
+  -- andere Addons legen ihre Reiter teils erst etwas später an
+  for _, t in ipairs({ 0.1, 0.5, 1.5, 3 }) do C_Timer.After(t, function() if atAH then placeTab() end end) end
   FF.QueryOwned()
   if db.autoscan then
     local s = db.scans[db.set .. "-" .. (atNeutral and "neutral" or faction)]
