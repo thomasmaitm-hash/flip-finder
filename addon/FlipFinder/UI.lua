@@ -1225,17 +1225,35 @@ for n in pairs(E) do f:RegisterEvent(n) end
 f:SetScript("OnEvent", function(_, e, ...) if db or e == "PLAYER_LOGIN" then E[e](...) end end)
 
 -- Alle Daten an jedem Item, auch fern vom Auktionshaus: Taschen, Bank, Beute, Berufe, Links im Chat
+-- Gebundene Items lassen sich nicht verkaufen, dort steht nur der Entzauberungswert
+local BOUND = {}
+for _, k in ipairs({ "ITEM_SOULBOUND", "ITEM_BIND_ON_PICKUP", "ITEM_BIND_QUEST", "ITEM_ACCOUNTBOUND", "ITEM_BIND_TO_ACCOUNT", "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_TO_BNETACCOUNT" }) do if _G[k] then BOUND[_G[k]] = true end end
+local function isBound(tt, id, link)
+  local info = { C_Item.GetItemInfo(link or id) }
+  local bind = info[14]
+  if bind == 1 or bind == 4 then return true end -- beim Aufheben gebunden, Questgegenstand
+  -- Rezepte zeigen weiter unten auch die Bindung des fertigen Items, die zählt nicht
+  local name = tt:GetName()
+  for i = 2, math.min(tt:NumLines(), info[12] == 9 and 3 or 7) do
+    local l = name and _G[name .. "TextLeft" .. i]
+    local s = l and l:GetText()
+    if s and not (issecretvalue and issecretvalue(s)) and BOUND[s] then return true end
+  end
+  return false
+end
 local function addInfo(tt, id, link)
   if not id or not db or not FF.items then return false end
+  local bound = isBound(tt, id, link)
   local x = FF.items[id]
   local v, known = FF.Variant(id, link)
   if v and (known or not x) then x = v end
+  if bound then x = nil end
   local ench, mat = FF.Disenchant(link or id)
   if not ench and link then ench, mat = FF.Disenchant(id) end
   -- Ausrüstung ab grün bekommt immer eine Antwort, auch wenn nichts bekannt ist
   local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id)
   local gear = (class == 2 or class == 4) and (C_Item.GetItemQualityByID(link or id) or 0) >= 2
-  if not x and not ench and not gear then return false end
+  if not x and not ench and (bound or not gear) then return false end
   local function row(l, v, c) c = c or WHITE; tt:AddDoubleLine(l, v, SOFT[1], SOFT[2], SOFT[3], c[1], c[2], c[3]) end
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
@@ -1245,6 +1263,7 @@ local function addInfo(tt, id, link)
     row("Meist", (mat[2] == mat[3] and mat[2] or mat[2] .. "-" .. mat[3]) .. "x " .. (itemName(mat[1]) or "lädt …") .. " (" .. math.floor(mat[4] * 100 + 0.5) .. " %)", GREY)
     if x and x.sold > 0 then row("Besser", ench > sale and "entzaubern" or "verkaufen", ench > sale and GOLD or GREEN) end
   end
+  if bound then return true end
   if not x then row("Marktwert", "keine Daten", GREY) return true end
   row("Marktwert", M(x.mkt)); row("Günstigstes Angebot", x.minp and M(x.minp) or "gerade keins", x.minp and WHITE or GREY)
   local fl = FF.Flip(id, 1, nil, x)
