@@ -537,13 +537,14 @@ end
 function D_.craft(d, x)
   local r = d.recipe
   dSub:SetText((PROF[r.prof] or r.prof) .. (x and ", " .. x.sold .. " Verkäufe pro Tag" or ""))
-  local cost, profit = FF.Craft(r)
+  local cost, profit, usual = FF.Craft(r)
   local n = math.ceil(qty() / r.qty)
   if cost then cost = cost * n end
   if profit then profit = profit * n end
   local t = {}
   for i, z in ipairs(r.reagents) do if i <= 6 then t[#t + 1] = { z[2] * n .. "x " .. (itemName(z[1]) or "lädt …"), FF.items[z[1]] and M(FF.items[z[1]].mkt * z[2] * n) or "nicht im AH" } end end
   t[#t + 1] = { "Material zusammen", cost and M(cost) or "–", WHITE, WHITE }
+  if x then t[#t + 1] = { "Verkauf jetzt", M(x.minp * r.qty * n) .. (usual and " (sonst " .. M(usual * r.qty * n) .. ")" or ""), usual and RED or WHITE, WHITE } end
   if profit then t[#t + 1] = { "Gewinn nach Gebühr", M(profit), profit < 0 and RED or GOLD, WHITE } end
   setLines(t)
   inpOn = true; tip = nil; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
@@ -909,9 +910,11 @@ function build.craft(match)
     if (not prof or r.prof == prof) then
       local name = r.id == 0 and (C_Spell.GetSpellName(r.spell) or "Verzauberung") or nil
       if match(r.id > 0 and r.id or nil, name) then
-        local cost, profit = FF.Craft(r)
+        local cost, profit, usual = FF.Craft(r)
+        -- überteuerte Angebote sollen die Liste nicht anführen: sortiert wird dann nach dem üblichen Preis
+        local rank = usual and profit and FF.Net(usual * r.qty) - cost or profit
         local sold = FF.items[r.id] and FF.items[r.id].sold or 0
-        data[#data + 1] = { key = "c" .. r.spell .. "-" .. r.id, id = r.id > 0 and r.id or nil, name = name, recipe = r, score = profit and (profit > 0 and profit * math.min(sold, 5) or profit) or -math.huge, c1 = cost and M(cost) or "–", c2 = profit and M(profit) or "–", cc = profit and (profit < 0 and RED or GOLD) or GREY, sub = not cost and "Zutat nicht im AH" or profit and sold < 1 and "wird kaum gekauft" or nil }
+        data[#data + 1] = { key = "c" .. r.spell .. "-" .. r.id, id = r.id > 0 and r.id or nil, name = name, recipe = r, score = rank and (rank > 0 and rank * math.min(sold, 5) or rank) or -math.huge, c1 = cost and M(cost) or "–", c2 = profit and M(profit) or "–", cc = profit and (profit < 0 and RED or GOLD) or GREY, sub = not cost and "Zutat nicht im AH" or profit and sold < 1 and "wird kaum gekauft" or usual and "sonst viel billiger" or nil }
       end
     end
   end
@@ -1309,10 +1312,10 @@ local function craftRow(row, node)
   local t = row.goblin
   if not t then t = text(row, 11, GOLD, "RIGHT"); row.goblin = t end
   local r = recipeOf(d.recipeInfo)
-  local _, p = nil, nil
-  if r then _, p = FF.Craft(r) end
+  local _, p, usual
+  if r then _, p, usual = FF.Craft(r) end
   if not p then t:SetText("") return end
-  p = p / r.qty; t:SetText(short(p)); color(t, p > 0 and GOLD or GREY)
+  p = p / r.qty; t:SetText(short(p)); color(t, p > 0 and not usual and GOLD or GREY)
   local lock = row.LockedIcon and row.LockedIcon:IsShown() and 18 or 0
   t:ClearAllPoints(); t:SetPoint("RIGHT", -6 - lock, 0)
   local count = row.Count and row.Count:IsShown() and row.Count:GetStringWidth() or 0
@@ -1338,11 +1341,12 @@ local function craftPanel(form)
   function p.show()
     local r, x = p.recipe, FF.items[p.recipe.id]
     local times = math.ceil(p.n() / r.qty)
-    local cost, profit = FF.Craft(r)
+    local cost, profit, usual = FF.Craft(r)
     line(1, "Material", cost and M(cost * times) or "–")
-    line(2, "Verkauf", profit and M((cost + profit) * times) or "–")
+    line(2, "Verkauf jetzt", x and M(x.minp * r.qty * times) or "–")
     line(3, "Gewinn", profit and M(profit * times) or "–", profit and (profit > 0 and GOLD or RED) or GREY)
-    local w, c = word(x); line(4, "Prognose", w, c)
+    local w, c = word(x)
+    if usual then line(4, "Sonst nur", M(usual * r.qty * times), RED) else line(4, "Prognose", w, c) end
   end
   p.box:SetScript("OnTextChanged", function(_, user) if user then p.show() end end)
   local buy = flat(p, 144, 32, 12, { 0.94, 0.77, 0.33 }, { 0.09, 0.08, 0.04 }, function()

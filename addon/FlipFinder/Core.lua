@@ -325,6 +325,8 @@ function FF.Disenchant(item)
 end
 
 -- ---------- Rezepte und Listen ----------
+-- Materialkosten, Gewinn nach Gebühr beim jetzt billigsten Angebot, dazu der übliche Stückpreis, aber nur wenn er
+-- viel niedriger ist als das Angebot (dann steht gerade nur teure Ware da, die kaum jemand kauft)
 function FF.Craft(r)
   local cost = 0
   for _, x in ipairs(r.reagents) do
@@ -333,7 +335,8 @@ function FF.Craft(r)
     cost = cost + i.mkt * x[2]
   end
   local p = FF.items[r.id]
-  return cost, p and FF.Net(math.min(p.mkt, p.target) * r.qty) - cost or nil
+  if not p then return cost end
+  return cost, FF.Net(p.minp * r.qty) - cost, p.target < p.minp * 0.8 and p.target or nil
 end
 -- Herstellungskosten pro Stück zum Marktwert. Zutaten, die nicht im Auktionshaus sind, werden wenn möglich selbst
 -- hergestellt gerechnet; was gar nicht zu kaufen ist, steht im zweiten Wert als { id, anzahl }.
