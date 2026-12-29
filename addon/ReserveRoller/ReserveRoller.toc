@@ -1,7 +1,9 @@
 ## Interface: 16001
 ## Title: Reserve Roller
-## Notes: Würfelt für alle, die ein Item in LootReserve reserviert haben, und verteilt es per Plündermeister. Befehl: /srloot
-## Version: 2.0.1
+## Notes: Rolls for players who reserved an item in LootReserve and hands it out via master loot. German interface. Command: /srloot
+## Notes-deDE: Würfelt für alle, die ein Item in LootReserve reserviert haben, und verteilt es per Plündermeister. Befehl: /srloot
+## Version: 2.0.2
+## X-License: MIT
 ## IconTexture: Interface\AddOns\ReserveRoller\Icon
 ## Dependencies: LootReserve
 ## SavedVariables: ReserveRollerDB
