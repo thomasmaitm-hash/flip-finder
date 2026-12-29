@@ -366,11 +366,27 @@ local function List()
   end
 end
 
+NS.ShowReserves = List
+
+-- Kurzer Zustand für den Fensterkopf: Text und Farbe
+function NS.StatusLine()
+  if NS.test then return "Testlauf, es wird nichts verteilt", "gold" end
+  local s = S.CurrentSession
+  if not s then return "Keine LootReserve-Sitzung", "red" end
+  if s.AcceptingReserves then return "Reservierung ist noch offen", "amber" end
+  if not NS.IsMaster() then return "Du bist nicht Plündermeister", "amber" end
+  local n = 0
+  for _, r in pairs(s.ItemReserves) do if #r.Players > 0 then n = n + 1 end end
+  if not db.on then return "Automatik ist aus", "amber" end
+  return "Bereit  ·  " .. n .. (n == 1 and " Item reserviert" or " Items reserviert"), "accent"
+end
+
 function NS.SetOn(on)
   db.on = on
   if not on then job, waiting = nil, nil end
   NS.UpdateIcon()
   Status()
+  NS.Render()
 end
 
 SLASH_RESERVEROLLER1 = "/srloot"
@@ -378,7 +394,7 @@ SlashCmdList.RESERVEROLLER = function(msg)
   local word, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   word = word:lower()
   if word == "vertrauen" then
-    if rest == "" then return NS.ToggleTrust() end
+    if rest == "" then return NS.Toggle("team") end
     return NS.Trust(rest, true)
   end
   if word == "entfernen" and rest ~= "" then return NS.Trust(rest, false) end
@@ -390,7 +406,7 @@ SlashCmdList.RESERVEROLLER = function(msg)
   elseif msg == "fenster" then
     NS.Toggle()
   elseif msg == "bonus" then
-    NS.ToggleBonusWindow()
+    NS.Toggle("bonus")
   elseif msg == "bonusan" or msg == "bonusaus" then
     NS.SetBonus(msg == "bonusan")
   elseif msg == "test" then

@@ -224,7 +224,6 @@ function NS.SetBonus(on)
   DB().on = on
   NS.Print("Bad-Luck-Bonus ist " .. (on and "an." or "aus. Alle würfeln gleich, es wird nichts gezählt, und die gespeicherten Boni bleiben unverändert."))
   NS.RefreshBonus()
-  NS.Refresh()
 end
 
 function NS.PostRule()

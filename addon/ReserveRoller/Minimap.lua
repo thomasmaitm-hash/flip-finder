@@ -18,14 +18,14 @@ function NS.InitIcon()
     label = "Reserve Roller",
     icon = "Interface\\AddOns\\ReserveRoller\\Icon",
     OnClick = function(_, button)
-      if IsControlKeyDown() then NS.ToggleBonusWindow()
+      if IsControlKeyDown() then NS.Toggle("bonus")
       elseif IsShiftKeyDown() then NS.ToggleTest()
       elseif button == "RightButton" then NS.SetOn(not NS.DB().on) else NS.Toggle() end
     end,
     OnTooltipShow = function(tip)
       tip:AddLine("Reserve Roller")
       tip:AddLine("Automatische Verteilung: " .. (NS.DB().on and "|cff40ff40an|r" or "|cffff4040aus|r"), 1, 1, 1)
-      tip:AddLine("Linksklick: Fenster für unreservierte Beute")
+      tip:AddLine("Linksklick: Fenster öffnen")
       tip:AddLine("Rechtsklick: Automatik an oder aus")
       tip:AddLine("Umschalt+Klick: Test starten oder beenden")
       tip:AddLine("Strg+Klick: Bad-Luck-Bonus (" .. (NS.BonusDB().on and "an" or "aus") .. ")")
@@ -35,6 +35,8 @@ function NS.InitIcon()
   icon:Register(NAME, object, NS.DB().minimap)
   NS.UpdateIcon()
 end
+
+function NS.IconShown() return object ~= nil and not NS.DB().minimap.hide end
 
 function NS.ToggleIcon()
   if not object then return NS.Print("Die Symbol-Bibliothek wurde nicht gefunden.") end
