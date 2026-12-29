@@ -100,6 +100,7 @@ local function Button(parent, text, width)
   b:SetText(text)
   return b
 end
+NS.Button = Button
 
 local function Build()
   frame = CreateFrame("Frame", "ReserveRollerFrame", UIParent, "BackdropTemplate")
@@ -125,6 +126,10 @@ local function Build()
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", 0, 0)
   close:SetScript("OnClick", function() pinned = false; frame:Hide(); NS.EndTest() end)
+
+  frame.bonus = Button(frame, "", 90)
+  frame.bonus:SetPoint("TOPRIGHT", -30, -6)
+  frame.bonus:SetScript("OnClick", NS.ToggleBonusWindow)
 
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   frame.status:SetWidth(WIDTH - 20)
@@ -225,6 +230,7 @@ function NS.Refresh()
   end
 
   frame.title:SetText(NS.test and "TEST: Nicht reservierte Beute" or "Nicht reservierte Beute")
+  frame.bonus:SetText(NS.BonusDB().on and "Bonus: an" or "Bonus: aus")
   local current
   for i, e in ipairs(items) do
     local row = ItemRow(i)

@@ -94,19 +94,22 @@ end
 
 local function Bonus(player, id)
   local m = S.CurrentSession and S.CurrentSession.Members[player]
-  return m and m.RollBonus and m.RollBonus[id] or 0
+  return (m and m.RollBonus and m.RollBonus[id] or 0) + NS.LuckBonus(player, id)
 end
 
 -- Liefert den Gewinner und die Würfe der entscheidenden Runde: { Spieler = { Wurf, ... } }
-local function Decide(entries, id, link, valid, cb)
+local function Decide(entries, id, link, valid, cb, tie)
   Say(("%s: ich würfle der Reihe nach für %s"):format(link, table.concat(entries, ", ")))
   RollFor(entries, function(rolls)
     if not valid() then return end
     local best, parts = nil, {}
     for i, p in ipairs(entries) do
-      local bonus = Bonus(p, id)
+      local bonus = tie and 0 or Bonus(p, id) -- beim Stechen zählt nur noch der Wurf
+      parts[i] = p .. " " .. rolls[i]
+      if bonus ~= 0 then
+        parts[i] = ("%s %s %d = %d"):format(parts[i], bonus > 0 and "+" or "-", math.abs(bonus), rolls[i] + bonus)
+      end
       rolls[i] = rolls[i] + bonus
-      parts[i] = p .. " " .. rolls[i] .. (bonus ~= 0 and (" (Bonus %+d)"):format(bonus) or "")
       if not best or rolls[i] > best then best = rolls[i] end
     end
     Say(link .. ": " .. table.concat(parts, ", "))
@@ -123,7 +126,7 @@ local function Decide(entries, id, link, valid, cb)
     end
     if #top > 1 then
       Say("Gleichstand, es wird neu gewürfelt.")
-      return Decide(top, id, link, valid, cb)
+      return Decide(top, id, link, valid, cb, true)
     end
     cb(top[1], result)
   end)
@@ -213,11 +216,13 @@ local function Start(slot, info)
     end
     if count == 1 then
       j.winner = here[1]
+      NS.RecordRoll(here, j.winner, reservedID)
       return Award(j, { [j.winner] = { NOT_ROLLED } }, true)
     end
     Decide(here, reservedID, j.link, valid, function(winner, rolls)
       j.winner = winner
       if S.RequestedRoll then return GiveUp(j, "in LootReserve läuft gerade ein anderer Roll. Das Item geht von Hand an " .. winner .. ".") end
+      NS.RecordRoll(here, winner, reservedID)
       Award(j, rolls)
     end)
   end)
@@ -370,6 +375,10 @@ end
 
 SLASH_RESERVEROLLER1 = "/srloot"
 SlashCmdList.RESERVEROLLER = function(msg)
+  local word, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+  word = word:lower()
+  if word == "vertrauen" then return NS.Trust(rest, true) end
+  if word == "entfernen" and rest ~= "" then return NS.Trust(rest, false) end
   msg = (msg or ""):lower():gsub("%s", "")
   if msg == "an" then
     NS.SetOn(true)
@@ -377,6 +386,10 @@ SlashCmdList.RESERVEROLLER = function(msg)
     NS.SetOn(false)
   elseif msg == "fenster" then
     NS.Toggle()
+  elseif msg == "bonus" then
+    NS.ToggleBonusWindow()
+  elseif msg == "bonusan" or msg == "bonusaus" then
+    NS.SetBonus(msg == "bonusan")
   elseif msg == "test" then
     NS.ToggleTest()
   elseif msg == "symbol" then
@@ -385,6 +398,6 @@ SlashCmdList.RESERVEROLLER = function(msg)
     List()
   else
     Status()
-    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot test, /srloot symbol")
+    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen Name, /srloot entfernen Name")
   end
 end

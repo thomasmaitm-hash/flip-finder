@@ -18,7 +18,8 @@ function NS.InitIcon()
     label = "Reserve Roller",
     icon = "Interface\\AddOns\\ReserveRoller\\Icon",
     OnClick = function(_, button)
-      if IsShiftKeyDown() then NS.ToggleTest()
+      if IsControlKeyDown() then NS.ToggleBonusWindow()
+      elseif IsShiftKeyDown() then NS.ToggleTest()
       elseif button == "RightButton" then NS.SetOn(not NS.DB().on) else NS.Toggle() end
     end,
     OnTooltipShow = function(tip)
@@ -27,6 +28,7 @@ function NS.InitIcon()
       tip:AddLine("Linksklick: Fenster für unreservierte Beute")
       tip:AddLine("Rechtsklick: Automatik an oder aus")
       tip:AddLine("Umschalt+Klick: Test starten oder beenden")
+      tip:AddLine("Strg+Klick: Bad-Luck-Bonus (" .. (NS.BonusDB().on and "an" or "aus") .. ")")
     end,
   })
   NS.DB().minimap = NS.DB().minimap or {}

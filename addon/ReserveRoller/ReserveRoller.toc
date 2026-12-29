@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Reserve Roller
 ## Notes: Würfelt für alle, die ein Item in LootReserve reserviert haben, und verteilt es per Plündermeister. Befehl: /srloot
-## Version: 1.3.0
+## Version: 1.4.0
 ## IconTexture: Interface\AddOns\ReserveRoller\Icon
 ## Dependencies: LootReserve
 ## SavedVariables: ReserveRollerDB
@@ -9,3 +9,5 @@ Core.lua
 Window.lua
 Minimap.lua
 Test.lua
+Bonus.lua
+BonusWindow.lua
