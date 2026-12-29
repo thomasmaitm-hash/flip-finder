@@ -377,7 +377,10 @@ SLASH_RESERVEROLLER1 = "/srloot"
 SlashCmdList.RESERVEROLLER = function(msg)
   local word, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   word = word:lower()
-  if word == "vertrauen" then return NS.Trust(rest, true) end
+  if word == "vertrauen" then
+    if rest == "" then return NS.ToggleTrust() end
+    return NS.Trust(rest, true)
+  end
   if word == "entfernen" and rest ~= "" then return NS.Trust(rest, false) end
   msg = (msg or ""):lower():gsub("%s", "")
   if msg == "an" then
@@ -398,6 +401,6 @@ SlashCmdList.RESERVEROLLER = function(msg)
     List()
   else
     Status()
-    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen Name, /srloot entfernen Name")
+    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen")
   end
 end

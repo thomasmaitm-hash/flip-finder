@@ -20,6 +20,13 @@ local function DB()
 end
 NS.BonusDB = DB
 
+-- Einheitliche Schreibweise: der eigene Realm fällt weg, fremde bleiben stehen
+local function Norm(name)
+  name = LR:Player(name)
+  return Ambiguate and Ambiguate(name, "none") or name
+end
+NS.Norm = Norm
+
 -- ---------- Rechnen ----------
 local function Sorted()
   local list = {}
@@ -146,8 +153,8 @@ end
 
 local function OnMessage(_, text, _, sender)
   if issecretvalue and (issecretvalue(text) or issecretvalue(sender)) then return end
-  sender = LR:Player(sender)
-  if LR:IsMe(sender) then return end
+  sender = Norm(sender)
+  if sender == Norm(LR:Me()) then return end
   local data = LibDeflate:DecodeForWoWAddonChannel(text)
   data = data and LibDeflate:DecompressDeflate(data)
   if not data then return end
@@ -156,11 +163,11 @@ local function OnMessage(_, text, _, sender)
   if not DB().trusted[sender] then
     if msg.kind == "hello" and not hinted[sender] and next(DB().log) then
       hinted[sender] = true
-      NS.Print(sender .. " hat auch Reserve Roller. Bonuslisten abgleichen: /srloot vertrauen " .. sender)
+      NS.Print(sender .. " hat auch Reserve Roller. Zum Abgleichen der Bonusliste eintragen: /srloot vertrauen")
     end
     return
   end
-  if msg.to and msg.to ~= LR:Me() then return end
+  if msg.to and msg.to ~= Norm(LR:Me()) then return end
   if msg.kind == "hello" then
     if msg.digest ~= Digest() then Send({ kind = "full", to = sender, log = DB().log }) end
   elseif msg.kind == "full" and type(msg.log) == "table" then
@@ -260,17 +267,18 @@ function NS.Trust(typed, on)
     table.sort(list)
     return NS.Print("Abgleich mit: " .. (#list > 0 and table.concat(list, ", ") or "niemandem"))
   end
-  local name = FindName(typed)
+  local name = Norm(FindName(typed))
   if not on then
     for known in pairs(DB().trusted) do if known:lower() == typed:lower() then name = known end end
   end
-  if LR:IsMe(name) then return NS.Print("Das bist du selbst.") end
+  if name == Norm(LR:Me()) then return NS.Print("Das bist du selbst.") end
   DB().trusted[name] = on or nil
   NS.Print(on and "Bonuslisten von " .. name .. " werden übernommen. " .. name .. " muss dich ebenfalls eintragen."
     or name .. " ist aus dem Abgleich entfernt.")
   lastHello = nil
   if on then NS.Hello() end
   NS.RefreshBonus()
+  NS.RefreshTrust()
 end
 
 function NS.ExportBonus()

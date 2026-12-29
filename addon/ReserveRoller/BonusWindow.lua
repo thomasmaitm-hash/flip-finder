@@ -28,6 +28,8 @@ local function Panel(name, w, h)
   return f
 end
 
+NS.Panel = Panel
+
 -- Textfeld für Export und Import
 local function ShowBox(export)
   if not box then
@@ -97,10 +99,7 @@ local function Build()
   local y = -126 - LIST
   B("Export", 90, 10, y, function() ShowBox(true) end)
   B("Import", 90, 105, y, function() ShowBox(false) end)
-  B("Ziel vertrauen", 130, 280, y, function()
-    if not UnitIsPlayer("target") then return NS.Print("Nimm erst den Spieler ins Ziel, mit dem du abgleichen willst.") end
-    NS.Trust(LR:Player(UnitNameUnmodified("target")), true)
-  end)
+  B("Leute eintragen", 130, 280, y, NS.ToggleTrust)
 end
 
 local function Row(i)
