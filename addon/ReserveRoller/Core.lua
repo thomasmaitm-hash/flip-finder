@@ -15,7 +15,10 @@ local localRolls = false -- true, sobald /roll-Ergebnisse nicht lesbar sind
 local Next
 
 local function Print(msg) print("|cff66ccffReserve Roller:|r " .. msg) end
-local function Say(msg) LR:SendChatMessage(msg, S:GetChatChannel(CHANNEL)) end
+local function Say(msg)
+  if NS.test then return Print("|cffffd200[Test]|r " .. msg) end -- im Test geht nichts in den Raid
+  LR:SendChatMessage(msg, S:GetChatChannel(CHANNEL))
+end
 local function Secret(v) return issecretvalue and issecretvalue(v) end
 
 -- ---------- LootReserve auslesen ----------
@@ -61,7 +64,7 @@ local function RollFor(entries, cb)
     if value then rolls[i] = value end
     i = i + 1
     if i > #entries then waiting = nil; return cb(rolls) end
-    if localRolls or not RandomRoll then return step(math.random(1, 100)) end
+    if NS.test or localRolls or not RandomRoll then return step(math.random(1, 100)) end
     local token = {}
     waiting = { token = token, step = step }
     C_Timer.After(i == 1 and 0.5 or 0.3, function()
@@ -257,13 +260,14 @@ local function Snapshot()
 end
 
 -- ---------- Schnittstelle für das Fenster (Window.lua) ----------
-NS.Print, NS.Say, NS.GiveDirect = Print, Say, GiveDirect
+NS.Print, NS.Say, NS.GiveDirect, NS.Decide = Print, Say, GiveDirect, Decide
 function NS.DB() return db end
 function NS.Busy() return job ~= nil end
-function NS.Looting() return looting end
+function NS.Looting() return NS.test or looting end
 function NS.IsMaster() return LR:IsLootMethodMasterLooter() and IsMasterLooter() end
 -- Items, die von Hand vergeben werden: ohne Reserve, oder reserviert und kein Reservierer ist da
 function NS.ManualItems()
+  if NS.test then return NS.test.items end
   local list, byKey = {}, {}
   if not looting or not NS.IsMaster() then return list end
   for slot = 1, GetNumLootItems() do
@@ -295,6 +299,7 @@ function events.ADDON_LOADED(name)
   NS.InitIcon()
 end
 function events.LOOT_OPENED()
+  NS.EndTest()
   local l = {}
   looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
   Snapshot()
@@ -372,12 +377,14 @@ SlashCmdList.RESERVEROLLER = function(msg)
     NS.SetOn(false)
   elseif msg == "fenster" then
     NS.Toggle()
+  elseif msg == "test" then
+    NS.ToggleTest()
   elseif msg == "symbol" then
     NS.ToggleIcon()
   elseif msg == "liste" then
     List()
   else
     Status()
-    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot symbol")
+    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot test, /srloot symbol")
   end
 end

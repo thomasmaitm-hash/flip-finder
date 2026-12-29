@@ -1,0 +1,93 @@
+-- Reserve Roller, Testmodus: spielt eine Beute durch, ohne Raid, ohne Raidchat und ohne etwas zu verteilen.
+-- Liest vorhandene Reserven nur aus. In LootReserve und in den gespeicherten Daten ändert sich nichts.
+local _, NS = ...
+local LR = LootReserve
+local NAMES = { "Anna", "Bert", "Cora", "Dirk", "Elsa" }
+local SAMPLES = { 17063, 18814, 18803, 19019 } -- Beispiel-Items
+
+local function Icon(id)
+  return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+-- Bis zu zwei echte Reserven, umkämpfte zuerst. Ohne Sitzung zwei Beispiele.
+local function ReservedItems()
+  local list, s = {}, LR.Server.CurrentSession
+  for id, r in pairs(s and s.ItemReserves or {}) do
+    if #r.Players > 0 then list[#list + 1] = { id = id, players = { unpack(r.Players) } } end
+  end
+  table.sort(list, function(a, b)
+    if #a.players ~= #b.players then return #a.players > #b.players end
+    return a.id < b.id
+  end)
+  if #list > 0 then return { list[1], list[2] }, true end
+  return { { id = SAMPLES[1], players = { "Anna", "Bert", "Cora" } }, { id = SAMPLES[2], players = { "Dirk" } } }, false
+end
+
+local function Run(t)
+  for _, e in ipairs(t.reserved) do
+    if NS.test ~= t then return end
+    local function done(winner) NS.Say(e.link .. " ginge jetzt automatisch an " .. winner .. ".") end
+    local first, contested = e.players[1], false
+    for _, p in ipairs(e.players) do if p ~= first then contested = true end end
+    if contested then
+      NS.Decide(e.players, e.id, e.link, function() return NS.test == t end, done)
+    else
+      NS.Say(e.link .. ": nur " .. first .. " hat reserviert, kein Wurf nötig.")
+      done(first)
+    end
+  end
+  t.items = t.manual
+  NS.Say("Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll machen.")
+  NS.Refresh()
+end
+
+function NS.ToggleTest()
+  if NS.test then return NS.EndTest() end
+  if NS.Looting() then return NS.Print("Schließ erst das Beutefenster, dann geht der Test.") end
+  NS.ResetRolls()
+  local reserved, real = ReservedItems()
+  local t = { items = {}, reserved = reserved, manual = {
+    { id = SAMPLES[3], key = "test:1", count = 1 },
+    { id = SAMPLES[4], key = "test:2", count = 2 },
+  } }
+  NS.test = t
+  NS.Say("gestartet. Nur du siehst diese Zeilen, es wird nichts verteilt.")
+  NS.Say(real and "Ich nehme Reserven aus deiner LootReserve-Sitzung. Alle Reservierer gelten als anwesend."
+    or "Keine Reserven in LootReserve gefunden, ich nehme erfundene Spieler.")
+  local n = 0
+  for _, list in ipairs({ t.reserved, t.manual }) do
+    for _, e in ipairs(list) do
+      n = n + 1
+      e.link, e.icon = "[Testitem " .. n .. "]", Icon(e.id)
+      LR.ItemCache:Item(e.id):OnCache(function(item) e.link = item:GetLink() or e.link end)
+    end
+  end
+  C_Timer.After(1.5, function() if NS.test == t then Run(t) end end) -- Zeit, um die Itemnamen zu laden
+end
+
+-- Erfundene Würfe nach dem Posten
+function NS.TestRolls(target)
+  local t = NS.test
+  for i, name in ipairs(NAMES) do
+    C_Timer.After(i * 0.8, function()
+      if NS.test == t then NS.AddRoll(target, name, math.random(1, 100)) end
+    end)
+  end
+end
+
+function NS.TestGive(e)
+  e.count = e.count - 1
+  if e.count == 0 then
+    for i, x in ipairs(NS.test.items) do if x == e then table.remove(NS.test.items, i); break end end
+  end
+  NS.Cleared(e.key)
+  if NS.test and #NS.test.items == 0 then NS.EndTest() end
+end
+
+function NS.EndTest()
+  if not NS.test then return end
+  NS.Say("beendet. Es wurde nichts verteilt.")
+  NS.test = nil
+  NS.ResetRolls()
+  NS.Refresh()
+end

@@ -20,15 +20,22 @@ function NS.Post(e)
   active = { key = e.key, id = e.id, link = e.link, time = time(), rolls = {} }
   NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. ": nicht reserviert, bei Bedarf jetzt /roll")
   NS.Refresh()
+  if NS.test then NS.TestRolls(active) end
 end
+
+function NS.ResetRolls() active, giving = nil, nil end
 
 function NS.OnRoll(text, pattern)
   if not active or issecretvalue and issecretvalue(text) then return end
   local who, roll, min, max = text:match(pattern)
   if not who or tonumber(min) ~= 1 or tonumber(max) ~= 100 then return end
-  who = LR:Player(who)
+  NS.AddRoll(active, LR:Player(who), tonumber(roll))
+end
+
+function NS.AddRoll(target, who, roll)
+  if not active or active ~= target then return end
   for _, r in ipairs(active.rolls) do if r.player == who then return end end -- nur der erste Wurf zählt
-  table.insert(active.rolls, { player = who, roll = tonumber(roll) })
+  table.insert(active.rolls, { player = who, roll = roll })
   table.sort(active.rolls, function(a, b)
     if a.roll ~= b.roll then return a.roll > b.roll end
     return a.player < b.player
@@ -42,6 +49,7 @@ function NS.Assign(r)
   if NS.Busy() or giving then return NS.Print("Es wird gerade noch ein Item verteilt.") end
   local g = { key = e.key, player = r.player, roll = r.roll, link = e.link }
   giving = g
+  if NS.test then return NS.TestGive(e) end
   C_Timer.After(1.5, function()
     local now = giving == g and Find(g.key)
     if now then NS.GiveDirect(now.slot, g.player) end
@@ -102,12 +110,11 @@ local function Build()
     local a, _, b, x, y = f:GetPoint()
     NS.DB().point = { a, b, x, y }
   end)
-  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  title:SetPoint("TOPLEFT", 10, -10)
-  title:SetText("Nicht reservierte Beute")
+  frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  frame.title:SetPoint("TOPLEFT", 10, -10)
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", 0, 0)
-  close:SetScript("OnClick", function() pinned = false; frame:Hide() end)
+  close:SetScript("OnClick", function() pinned = false; frame:Hide(); NS.EndTest() end)
 
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   frame.status:SetWidth(WIDTH - 20)
@@ -137,6 +144,7 @@ local function ItemRow(i)
   row.post:SetPoint("RIGHT")
   row.post:SetScript("OnClick", function() NS.Post(row.item) end)
   row:SetScript("OnEnter", function()
+    if not row.item.link:find("item:%d") then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink(row.item.link)
     GameTooltip:Show()
@@ -167,6 +175,7 @@ function NS.Toggle()
   if frame and frame:IsShown() then
     pinned = false
     frame:Hide()
+    NS.EndTest()
   else
     pinned = true
     NS.Refresh()
@@ -187,11 +196,12 @@ function NS.Refresh()
     frame:Show()
   end
 
+  frame.title:SetText(NS.test and "TEST: Nicht reservierte Beute" or "Nicht reservierte Beute")
   local current
   for i, e in ipairs(items) do
     local row = ItemRow(i)
     row.item = e
-    row.icon:SetTexture((GetLootSlotInfo(e.slot)))
+    row.icon:SetTexture(e.icon or (GetLootSlotInfo(e.slot)))
     row.text:SetText(e.link .. (e.count > 1 and " x" .. e.count or ""))
     local isActive = active and active.key == e.key
     if isActive then current = e end
