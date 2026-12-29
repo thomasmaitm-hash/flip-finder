@@ -37,7 +37,7 @@ local function Run(t)
     end
   end
   t.items = t.manual
-  NS.Say("Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll machen.")
+  NS.Say("Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll 100 oder /roll 99 machen.")
   NS.Refresh()
 end
 
@@ -70,7 +70,10 @@ function NS.TestRolls(target)
   local t = NS.test
   for i, name in ipairs(NAMES) do
     C_Timer.After(i * 0.8, function()
-      if NS.test == t then NS.AddRoll(target, name, math.random(1, 100)) end
+      if NS.test == t then
+        local spec = i % 2 == 1 and 1 or 2
+        NS.AddRoll(target, name, math.random(1, NS.SPECS[spec].max), spec)
+      end
     end)
   end
 end

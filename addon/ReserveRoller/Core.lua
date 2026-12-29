@@ -4,7 +4,6 @@ local _, NS = ...
 local LR = LootReserve
 local S = LR.Server
 local NOT_ROLLED = LR.Constants.RollType.NotRolled
-local CHANNEL = LR.Constants.ChatAnnouncement.RollStartReserved
 local ROLL_TIMEOUT, GIVE_RETRY, GIVE_TIMEOUT, OWED_DAYS = 4, 2, 6, 1
 
 local db
@@ -17,7 +16,7 @@ local Next
 local function Print(msg) print("|cff66ccffReserve Roller:|r " .. msg) end
 local function Say(msg)
   if NS.test then return Print("|cffffd200[Test]|r " .. msg) end -- im Test geht nichts in den Raid
-  LR:SendChatMessage(msg, S:GetChatChannel(CHANNEL))
+  LR:SendChatMessage(msg, "RAID") -- in einer Gruppe ohne Raid nimmt LootReserve den Gruppenchat
 end
 local function Secret(v) return issecretvalue and issecretvalue(v) end
 
@@ -150,7 +149,7 @@ end
 
 local function GiveUp(j, why)
   skipped[j.key] = true
-  Print(j.link .. ": " .. why)
+  Say(j.link .. ": " .. why)
   Finish(j)
 end
 
@@ -167,7 +166,7 @@ local function WatchDelivery(j)
   end)
   C_Timer.After(GIVE_TIMEOUT, function()
     if job == j then
-      GiveUp(j, "ging nicht an " .. j.winner .. " (zu weit weg oder Taschen voll?). Beute erneut öffnen, dann versuche ich es ohne neuen Wurf noch einmal.")
+      GiveUp(j, "ging nicht an " .. j.winner .. " (zu weit weg oder Taschen voll?). Beim nächsten Öffnen der Beute versuche ich es ohne neuen Wurf noch einmal.")
     end
   end)
 end
@@ -196,6 +195,7 @@ local function Start(slot, info)
     local owed = db.owed[j.key] and db.owed[j.key][1]
     if owed then -- schon ausgewürfelt, nur noch nicht übergeben
       j.winner = owed.winner
+      Say(("%s: neuer Versuch, geht an %s (bereits gewonnen)"):format(j.link, j.winner))
       WatchDelivery(j)
       S:MasterLootItem(j.item, j.winner)
       return
@@ -204,7 +204,7 @@ local function Start(slot, info)
     if not players then return Finish(j) end
     local here, away = Eligible(players, slot)
     if #here == 0 then
-      return GiveUp(j, "kein Reservierer ist da (" .. table.concat(away, ", ") .. "). Bitte von Hand vergeben.")
+      return GiveUp(j, "kein Reservierer ist da (" .. table.concat(away, ", ") .. "). Das Item wird von Hand vergeben.")
     end
     if #away > 0 then Say(("%s: nicht dabei und ohne Wurf: %s"):format(j.link, table.concat(away, ", "))) end
     local unique, count = {}, 0
@@ -217,7 +217,7 @@ local function Start(slot, info)
     end
     Decide(here, reservedID, j.link, valid, function(winner, rolls)
       j.winner = winner
-      if S.RequestedRoll then return GiveUp(j, "in LootReserve läuft gerade ein anderer Roll. Bitte von Hand vergeben an " .. winner .. ".") end
+      if S.RequestedRoll then return GiveUp(j, "in LootReserve läuft gerade ein anderer Roll. Das Item geht von Hand an " .. winner .. ".") end
       Award(j, rolls)
     end)
   end)
@@ -328,7 +328,7 @@ function events.LOOT_SLOT_CLEARED(slot)
   NS.Cleared(info.key)
 end
 function events.LOOT_CLOSED()
-  if job and not job.winner then Print(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.") end
+  if job and not job.winner then Say(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.") end
   looting, job, waiting = nil, nil, nil
   NS.Refresh()
 end

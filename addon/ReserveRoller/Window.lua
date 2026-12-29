@@ -4,7 +4,14 @@ local LR = LootReserve
 local S = LR.Server
 local MAX_AGE = 600 -- Würfe nach 10 Minuten vergessen
 
-local active  -- { key, id, link, time, rolls = { { player, roll }, ... } }
+-- Mainspec geht immer vor Offspec, danach zählt der Wurf
+local SPECS = {
+  { name = "Mainspec", short = "MS", max = 100, color = { 0.25, 0.85, 0.35 }, hex = "ff40d959" },
+  { name = "Offspec", short = "OS", max = 99, color = { 1, 0.6, 0.15 }, hex = "ffff9926" },
+}
+NS.SPECS = SPECS
+
+local active  -- { key, id, link, time, rolls = { { player, roll, spec }, ... } }
 local giving  -- { key, player, roll }
 local frame
 local pinned  -- von Hand geöffnet, bleibt auch ohne Beute offen
@@ -18,7 +25,7 @@ function NS.Post(e)
   if NS.Busy() then return NS.Print("Erst sind die reservierten Items dran, gleich noch einmal klicken.") end
   if giving then return end
   active = { key = e.key, id = e.id, link = e.link, time = time(), rolls = {} }
-  NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. ": nicht reserviert, bei Bedarf jetzt /roll")
+  NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. (": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max))
   NS.Refresh()
   if NS.test then NS.TestRolls(active) end
 end
@@ -28,15 +35,18 @@ function NS.ResetRolls() active, giving = nil, nil end
 function NS.OnRoll(text, pattern)
   if not active or issecretvalue and issecretvalue(text) then return end
   local who, roll, min, max = text:match(pattern)
-  if not who or tonumber(min) ~= 1 or tonumber(max) ~= 100 then return end
-  NS.AddRoll(active, LR:Player(who), tonumber(roll))
+  if not who or tonumber(min) > 1 then return end
+  for spec, s in ipairs(SPECS) do
+    if tonumber(max) == s.max then return NS.AddRoll(active, LR:Player(who), tonumber(roll), spec) end
+  end
 end
 
-function NS.AddRoll(target, who, roll)
+function NS.AddRoll(target, who, roll, spec)
   if not active or active ~= target then return end
   for _, r in ipairs(active.rolls) do if r.player == who then return end end -- nur der erste Wurf zählt
-  table.insert(active.rolls, { player = who, roll = roll })
+  table.insert(active.rolls, { player = who, roll = roll, spec = spec })
   table.sort(active.rolls, function(a, b)
+    if a.spec ~= b.spec then return a.spec < b.spec end
     if a.roll ~= b.roll then return a.roll > b.roll end
     return a.player < b.player
   end)
@@ -47,7 +57,7 @@ function NS.Assign(r)
   local e = active and Find(active.key)
   if not e then return NS.Print("Das Item liegt nicht im offenen Beutefenster.") end
   if NS.Busy() or giving then return NS.Print("Es wird gerade noch ein Item verteilt.") end
-  local g = { key = e.key, player = r.player, roll = r.roll, link = e.link }
+  local g = { key = e.key, player = r.player, roll = r.roll, spec = r.spec, link = e.link }
   giving = g
   if NS.test then return NS.TestGive(e) end
   C_Timer.After(1.5, function()
@@ -57,7 +67,7 @@ function NS.Assign(r)
   C_Timer.After(4, function()
     if giving ~= g then return end
     giving = nil
-    NS.Print(g.link .. " ging nicht an " .. g.player .. " (zu weit weg oder Taschen voll?).")
+    NS.Say(g.link .. " ging nicht an " .. g.player .. " (zu weit weg oder Taschen voll?).")
     NS.Refresh()
   end)
   S:MasterLootItem(LR.ItemCache:Item(e.link), r.player)
@@ -69,7 +79,7 @@ function NS.Cleared(key)
   local g = giving
   if g and g.key == key then
     giving = nil
-    NS.Say(("%s geht an %s (Wurf %d)"):format(g.link, g.player, g.roll))
+    NS.Say(("%s geht an %s (%s, Wurf %d)"):format(g.link, g.player, SPECS[g.spec].name, g.roll))
     if active and active.key == key then
       for i, r in ipairs(active.rolls) do
         if r.player == g.player then table.remove(active.rolls, i); break end
@@ -81,8 +91,8 @@ function NS.Cleared(key)
 end
 
 -- ---------- Anzeige ----------
-local ROW, WIDTH, ROLLS_HEIGHT = 24, 340, 170
-local itemRows, rollRows = {}, {}
+local ROW, WIDTH, ROLLS_HEIGHT = 24, 340, 220
+local itemRows, rollRows, headers = {}, {}, {}
 
 local function Button(parent, text, width)
   local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
@@ -159,16 +169,34 @@ local function RollRow(i)
   if row then return row end
   row = CreateFrame("Frame", nil, frame.content)
   row:SetSize(WIDTH - 46, ROW)
-  row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW)
+  row.back = row:CreateTexture(nil, "BACKGROUND")
+  row.back:SetAllPoints()
   row.roll = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  row.roll:SetPoint("LEFT", 4, 0)
+  row.roll:SetPoint("LEFT", 40, 0)
+  row.spec = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  row.spec:SetPoint("LEFT", 8, 0)
   row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  row.name:SetPoint("LEFT", 44, 0)
+  row.name:SetPoint("LEFT", 76, 0)
   row.give = Button(row, "Zuteilen", 80)
   row.give:SetPoint("RIGHT")
   row.give:SetScript("OnClick", function() NS.Assign(row.entry) end)
   rollRows[i] = row
   return row
+end
+
+local function Header(spec)
+  local h = headers[spec]
+  if h then return h end
+  local s = SPECS[spec]
+  h = CreateFrame("Frame", nil, frame.content)
+  h:SetSize(WIDTH - 46, ROW)
+  local back = h:CreateTexture(nil, "BACKGROUND")
+  back:SetAllPoints()
+  back:SetColorTexture(s.color[1], s.color[2], s.color[3], 0.35)
+  h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  h.text:SetPoint("LEFT", 8, 0)
+  headers[spec] = h
+  return h
 end
 
 function NS.Toggle()
@@ -220,8 +248,27 @@ function NS.Refresh()
     or #rolls == 0 and "Warte auf Würfe für " .. current.link
     or #rolls .. (#rolls == 1 and " Wurf für " or " Würfe für ") .. current.link)
   y = y + 20
+  local offset, i = 0, 0
+  for spec, s in ipairs(SPECS) do
+    local h, n = Header(spec), 0
+    for _, r in ipairs(rolls) do if r.spec == spec then n = n + 1 end end
+    h.text:SetText(("|c%s%s (/roll %d)|r  %s"):format(s.hex, s.name, s.max, n == 0 and "noch kein Wurf" or n == 1 and "1 Wurf" or n .. " Würfe"))
+    h:ClearAllPoints()
+    h:SetPoint("TOPLEFT", 0, -offset)
+    offset = offset + ROW
+    for _ = 1, n do -- rolls ist schon nach Mainspec, Offspec und Höhe sortiert
+      i = i + 1
+      local row = RollRow(i)
+      row:ClearAllPoints()
+      row:SetPoint("TOPLEFT", 0, -offset)
+      row.back:SetColorTexture(s.color[1], s.color[2], s.color[3], 0.1)
+      row.spec:SetText("|c" .. s.hex .. s.short .. "|r")
+      offset = offset + ROW
+    end
+    offset = offset + 6
+  end
   for i, r in ipairs(rolls) do
-    local row = RollRow(i)
+    local row = rollRows[i]
     row.entry = r
     row.roll:SetText(r.roll)
     row.name:SetText(r.player)
@@ -232,6 +279,6 @@ function NS.Refresh()
   frame.scroll:SetShown(current ~= nil)
   frame.scroll:ClearAllPoints()
   frame.scroll:SetPoint("TOPLEFT", 10, -y)
-  frame.content:SetHeight(math.max(1, #rolls * ROW))
+  frame.content:SetHeight(offset)
   frame:SetHeight(current and y + ROLLS_HEIGHT + 10 or y + 4)
 end
