@@ -11,7 +11,7 @@
 | Anzeigename der Datei | Reserve Roller 2.0.2 |
 | Changelog | Inhalt von `Changelog.md` |
 | Art der Veröffentlichung | Beta |
-| Spielversion | WoW: Forever (Interface 16001) |
+| Spielversion | 1.60.1 (das ist WoW: Forever, Interface 16001) |
 | Abhängigkeit | LootReserve, benötigt (Projektnummer 390790) |
 
 ## Vorher
