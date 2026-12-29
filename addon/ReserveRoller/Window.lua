@@ -4,7 +4,7 @@ local K = NS.K
 local WIDTH, HEIGHT, HEAD, NAV, PAD = 372, 620, 68, 62, 14
 NS.PAGE_W, NS.PAGE_H = WIDTH - 2 * PAD, HEIGHT - HEAD - NAV
 
-local TABS = { { "loot", "Beute", "i_chest.tga" }, { "bonus", "Bonus", "i_luck.tga" }, { "team", "Team", "i_team.tga" }, { "more", "Mehr", "i_more.tga" } }
+local TABS = { { "loot", "Beute", "i_chest.tga" }, { "log", "Verlauf", "i_log.tga" }, { "bonus", "Bonus", "i_luck.tga" }, { "team", "Team", "i_team.tga" }, { "more", "Mehr", "i_more.tga" } }
 NS.pages = {}      -- [Name] = { build = function(seite), render = function(seite) }, füllen die Page-Dateien
 local frame, current
 local built, tabs = {}, {}

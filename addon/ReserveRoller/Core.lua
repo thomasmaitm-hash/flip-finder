@@ -5,6 +5,7 @@ local LR = LootReserve
 local S = LR.Server
 local NOT_ROLLED = LR.Constants.RollType.NotRolled
 local ROLL_TIMEOUT, GIVE_RETRY, GIVE_TIMEOUT, OWED_DAYS = 4, 2, 6, 1
+local LOAD_WAIT, LOAD_TRIES = 0.3, 10 -- Warten auf Items, die das Spiel noch nicht geladen hat
 
 local db
 local slots = {}      -- [Lootplatz] = { id, link, key } vom Öffnen des Fensters
@@ -176,11 +177,12 @@ end
 
 local function Remember(j)
   db.owed[j.key] = db.owed[j.key] or {}
-  table.insert(db.owed[j.key], { winner = j.winner, link = j.link, time = time() })
+  table.insert(db.owed[j.key], { winner = j.winner, roll = j.roll, link = j.link, time = time() })
 end
 
 -- Trägt die Würfe als laufenden Roll in LootReserve ein und schließt ihn dort ab.
 local function Award(j, rolls, sole)
+  if not sole then j.roll = math.max(unpack(rolls[j.winner])) end
   Remember(j)
   S.RequestedRoll = { Item = j.item, StartTime = time(), Players = rolls }
   S.SaveProfile.RequestedRoll = S.RequestedRoll
@@ -249,19 +251,49 @@ Next = function()
   end
 end
 
+-- Merkt sich alle Items ab der Plünderschwelle. Liefert true, wenn das Spiel noch nicht alle geladen hat.
 local function Snapshot()
-  slots = {}
+  local missing = false
   local threshold = GetLootThreshold()
   for slot = 1, GetNumLootItems() do
-    local link = GetLootSlotLink(slot)
+    local link = not slots[slot] and GetLootSlotLink(slot)
     local id = link and tonumber(link:match("item:(%d+)"))
     local quality = select(5, GetLootSlotInfo(slot))
+    if not slots[slot] and LootSlotHasItem(slot) and (not quality or quality >= threshold and not id) then missing = true end
     if id and quality and quality >= threshold then
       local guid = GetLootSourceInfo and GetLootSourceInfo(slot)
       if not guid or Secret(guid) then guid = "?" end
-      slots[slot] = { id = id, link = link, key = guid .. ":" .. id }
+      slots[slot] = { id = id, link = link, q = quality, guid = guid, key = guid .. ":" .. id }
     end
   end
+  return missing
+end
+
+-- Name des angewählten Gegners, wenn die Beute von ihm stammt
+local function Source(guid)
+  local target = UnitGUID and UnitGUID("target")
+  if not target or Secret(target) or target ~= guid then return end
+  local name = UnitName("target")
+  if name and not Secret(name) then return name end
+end
+
+-- Schreibt die Beute in den Verlauf
+local function LogLoot()
+  if not NS.IsMaster() then return end
+  local drops, src = {}, nil
+  for slot = 1, GetNumLootItems() do
+    local info = slots[slot]
+    if info then
+      local players, res, seen = Reservers(info.id), nil, {}
+      for _, p in ipairs(players or {}) do
+        res = res or {}
+        if not seen[p] then seen[p] = true; res[#res + 1] = p end
+      end
+      src = src or Source(info.guid)
+      drops[#drops + 1] = { key = info.key, id = info.id, link = info.link, q = info.q, res = res }
+    end
+  end
+  NS.LogDrops(drops, src)
 end
 
 -- ---------- Schnittstelle für das Fenster (Window.lua) ----------
@@ -303,19 +335,27 @@ function events.ADDON_LOADED(name)
   end
   NS.InitIcon()
 end
-function events.LOOT_OPENED()
-  NS.EndTest()
-  local l = {}
-  looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
-  Snapshot()
+local function ReadLoot(l, try)
+  local missing = Snapshot()
+  LogLoot()
   local wanted
   for _, info in pairs(slots) do
     if db.owed[info.key] or Reservers(info.id) then wanted = true end
   end
-  if wanted and CanRun() then
+  if wanted and CanRun(try > 1) then
     C_Timer.After(0.3, function() if looting == l then Next() end end)
   end
+  if missing and try < LOAD_TRIES then
+    C_Timer.After(LOAD_WAIT, function() if looting == l then ReadLoot(l, try + 1) end end)
+  end
   NS.Refresh()
+end
+function events.LOOT_OPENED()
+  NS.EndTest()
+  local l = {}
+  slots = {}
+  looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
+  ReadLoot(l, 1)
 end
 function events.LOOT_SLOT_CLEARED(slot)
   local info = slots[slot]
@@ -323,8 +363,11 @@ function events.LOOT_SLOT_CLEARED(slot)
   slots[slot] = nil
   local owed = db.owed[info.key]
   if owed then
-    table.remove(owed, 1)
+    local o = table.remove(owed, 1)
+    NS.LogDone(info.key, o.winner, "auto", o.roll)
     if #owed == 0 then db.owed[info.key] = nil end
+  else
+    NS.LogDone(info.key, NS.Given(info.key))
   end
   if job and job.slot == slot then
     waiting = nil
@@ -409,6 +452,8 @@ SlashCmdList.RESERVEROLLER = function(msg)
     NS.Toggle("bonus")
   elseif msg == "bonusan" or msg == "bonusaus" then
     NS.SetBonus(msg == "bonusan")
+  elseif msg == "verlauf" then
+    NS.Toggle("log")
   elseif msg == "test" then
     NS.ToggleTest()
   elseif msg == "symbol" then
@@ -417,6 +462,6 @@ SlashCmdList.RESERVEROLLER = function(msg)
     List()
   else
     Status()
-    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen")
+    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot verlauf, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen")
   end
 end

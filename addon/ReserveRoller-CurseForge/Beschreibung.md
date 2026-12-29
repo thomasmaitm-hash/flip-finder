@@ -19,6 +19,10 @@
 - Assign the item with a button.
 - Nobody rolled? Send it straight to your chosen enchanter, or to the backup if the enchanter is not in the raid.
 
+**Loot history**
+- Lists every drop per raid, whether it was handed out automatically or by hand, with winner, roll and time.
+- Filter by reserved, unreserved and not yet handed out. The last 20 raids are kept.
+
 **Optional bad luck bonus (off by default)**
 - +10 for each lost roll on the same reserved item in the same raid instance, up to +50. Winning resets it.
 - Can be switched off at any time, for example for runs with random players. While off, it is neither applied nor counted.
@@ -40,6 +44,7 @@ Other raid members do not need this addon.
 |---|---|
 | `/srloot` | Status and list of commands |
 | `/srloot fenster` | Open or close the window |
+| `/srloot verlauf` | Open the loot history |
 | `/srloot test` | Start or stop the test mode |
 | `/srloot an`, `/srloot aus` | Automatic distribution on or off |
 | `/srloot liste` | Show all reserves in your own chat |
@@ -71,6 +76,10 @@ Reserve Roller is an independent project and is not affiliated with LootReserve 
 - Die Würfe erscheinen live, getrennt nach Mainspec (`/roll 100`) und Offspec (`/roll 99`).
 - Zuteilen per Knopf.
 - Niemand hat gewürfelt? Dann geht das Item direkt an deinen Entzauberer oder an den Ersatz, wenn er nicht im Raid ist.
+
+**Verlauf**
+- Zeigt je Raid alle Drops, automatisch und von Hand vergebene, mit Gewinner, Wurf und Uhrzeit.
+- Filter für reserviert, frei und noch offen. Die letzten 20 Raids bleiben gespeichert.
 
 **Bad-Luck-Bonus (freiwillig, anfangs aus)**
 - +10 für jeden verlorenen Wurf auf dasselbe reservierte Item im selben Schlachtzug, höchstens +50. Ein Gewinn setzt ihn zurück.

@@ -6,8 +6,8 @@ local MAX_AGE = 600 -- Würfe nach 10 Minuten vergessen
 
 -- Mainspec geht immer vor Offspec, danach zählt der Wurf
 local SPECS = {
-  { name = "Mainspec", short = "MS", max = 100, color = "accent" },
-  { name = "Offspec", short = "OS", max = 99, color = "amber" },
+  { name = "Mainspec", short = "MS", how = "ms", max = 100, color = "accent" },
+  { name = "Offspec", short = "OS", how = "os", max = 99, color = "amber" },
 }
 NS.SPECS = SPECS
 
@@ -97,6 +97,12 @@ function NS.Disenchant()
   local who = NS.Enchanter()
   if not who then return NS.Print("Kein Entzauberer in der Gruppe. Trag ihn unter Mehr ein.") end
   Give({ player = who, enchant = true })
+end
+
+-- An wen dieses Item gerade über das Fenster geht, für den Verlauf: Spieler, Art, Wurf
+function NS.Given(key)
+  local g = giving
+  if g and g.key == key then return g.player, g.enchant and "enchant" or SPECS[g.spec].how, g.roll end
 end
 
 -- Ein Lootplatz mit diesem Item wurde geleert

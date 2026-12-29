@@ -24,9 +24,22 @@ local function ReservedItems()
 end
 
 local function Run(t)
+  local drops = {}
+  for i, e in ipairs(t.reserved) do
+    e.key = "test:r" .. i
+    drops[#drops + 1] = { key = e.key, id = e.id, link = e.link, res = e.players }
+  end
+  for _, e in ipairs(t.manual) do
+    for _ = 1, e.count do drops[#drops + 1] = { key = e.key, id = e.id, link = e.link } end
+  end
+  NS.LogDrops(drops)
   for _, e in ipairs(t.reserved) do
     if NS.test ~= t then return end
-    local function done(winner) NS.Say(e.link .. " ginge jetzt automatisch an " .. winner .. ".") end
+    local function done(winner, rolls)
+      NS.LogDone(e.key, winner, "auto", rolls and math.max(unpack(rolls[winner])))
+      NS.Say(e.link .. " ginge jetzt automatisch an " .. winner .. ".")
+      NS.Render()
+    end
     local first, contested = e.players[1], false
     for _, p in ipairs(e.players) do if p ~= first then contested = true end end
     if contested then
@@ -51,6 +64,7 @@ function NS.ToggleTest()
     { id = SAMPLES[4], key = "test:2", count = 2 },
   } }
   NS.test = t
+  NS.NewTestRaid()
   NS.Say("gestartet. Nur du siehst diese Zeilen, es wird nichts verteilt.")
   NS.Say(real and "Ich nehme Reserven aus deiner LootReserve-Sitzung. Alle Reservierer gelten als anwesend."
     or "Keine Reserven in LootReserve gefunden, ich nehme erfundene Spieler.")
@@ -79,6 +93,7 @@ function NS.TestRolls(target)
 end
 
 function NS.TestGive(e)
+  NS.LogDone(e.key, NS.Given(e.key))
   e.count = e.count - 1
   if e.count == 0 then
     for i, x in ipairs(NS.test.items) do if x == e then table.remove(NS.test.items, i); break end end
@@ -89,7 +104,7 @@ end
 
 function NS.EndTest()
   if not NS.test then return end
-  NS.Say("beendet. Es wurde nichts verteilt.")
+  NS.Say("beendet. Es wurde nichts verteilt. Das Ergebnis steht noch unter Verlauf.")
   NS.test = nil
   NS.ResetRolls()
   NS.Refresh()

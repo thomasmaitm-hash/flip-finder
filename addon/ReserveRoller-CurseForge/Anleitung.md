@@ -8,7 +8,7 @@
 | Logo | `Logo.png` |
 | Lizenz | MIT |
 | Datei | `ReserveRoller.zip` |
-| Anzeigename der Datei | Reserve Roller 2.0.2 |
+| Anzeigename der Datei | Reserve Roller 2.1.0 |
 | Changelog | Inhalt von `Changelog.md` |
 | Art der Veröffentlichung | Beta |
 | Spielversion | 1.60.1 (das ist WoW: Forever, Interface 16001) |
