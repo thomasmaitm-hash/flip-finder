@@ -9,12 +9,12 @@ local function Row(parent)
   f.avatar = K.Avatar(f)
   f.avatar:SetPoint("LEFT", 10, 0)
   f.head, f.sub = K.Lines(f, 52, 116)
-  f.plus = K.Button(f, "+", 26, 26, "plain", function() NS.AdjustBonus(f.entry, 10) end)
+  f.plus = K.Button(f, "+", 24, 24, "plain", function() NS.AdjustBonus(f.entry, 10) end)
   f.plus:SetPoint("RIGHT", -10, 0)
   f.value = K.Text(f, 15, "gold", true)
   f.value:SetPoint("CENTER", f, "RIGHT", -60, 0)
-  f.minus = K.Button(f, "-", 26, 26, "plain", function() NS.AdjustBonus(f.entry, -10) end)
-  f.minus:SetPoint("RIGHT", -84, 0)
+  f.minus = K.Button(f, "−", 24, 24, "plain", function() NS.AdjustBonus(f.entry, -10) end)
+  f.minus:SetPoint("RIGHT", -86, 0)
   return f
 end
 
@@ -29,7 +29,7 @@ NS.pages.bonus = {
     page.switch:SetPoint("RIGHT", -12, 0)
     page.switch.caption = "Bonusschalter"
     page.chips = K.Pool(function()
-      return K.Button(page, "", 60, 26, "plain", function(b) filter = b.inst; page.scroll:To(0); NS.Render() end)
+      return K.Button(page, "", nil, 26, "plain", function(b) filter = b.inst; page.scroll:To(0); NS.Render() end, true)
     end)
     page.label = K.Section(page)
     page.scroll = K.Scroll(page, W)
@@ -59,8 +59,8 @@ NS.pages.bonus = {
       local chip = page.chips:Get(i)
       chip.inst = t[1]
       chip:Label(t[2])
-      chip:Style(filter == t[1] and "accent" or "plain")
-      local w = math.min(W, math.ceil(chip.label:GetStringWidth()) + 24)
+      chip:Style(filter == t[1] and "accent" or "chip")
+      local w = math.min(W, chip:GetWidth())
       if x > 0 and x + w > W then x, y = 0, y + 32 end
       chip:SetWidth(w)
       chip:ClearAllPoints()

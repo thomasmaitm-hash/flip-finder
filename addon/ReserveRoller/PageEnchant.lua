@@ -22,10 +22,10 @@ local function Row(parent)
   f.avatar = K.Avatar(f)
   f.avatar:SetPoint("LEFT", 10, 0)
   f.head, f.sub = K.Lines(f, 52, 168)
-  f.main = K.Button(f, "Erster", 74, 28, "plain", function() Set("main", f.entry.name) end)
-  f.main:SetPoint("RIGHT", -88, 0)
-  f.backup = K.Button(f, "Ersatz", 74, 28, "plain", function() Set("backup", f.entry.name) end)
+  f.main = K.Button(f, "Erster", nil, 26, "plain", function() Set("main", f.entry.name) end)
+  f.backup = K.Button(f, "Ersatz", nil, 26, "plain", function() Set("backup", f.entry.name) end)
   f.backup:SetPoint("RIGHT", -10, 0)
+  f.main:SetPoint("RIGHT", f.backup, "LEFT", -6, 0)
   return f
 end
 

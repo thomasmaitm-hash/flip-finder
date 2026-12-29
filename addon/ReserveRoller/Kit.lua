@@ -129,13 +129,31 @@ local STYLES = {
   accent = { "accent", "accentOn", "ink" },
   plain = { "raised", "raisedOn", "text" },
   tab = { "well", "card", "muted" },
+  chip = { "card", "raised", "muted" },
 }
-function K.Button(parent, text, w, h, style, onClick)
+-- w = nil: Breite richtet sich nach der Beschriftung. pill: ganz runde Enden.
+function K.Button(parent, text, w, h, style, onClick, pill)
   local b = CreateFrame("Button", nil, parent)
-  b:SetSize(w, h)
-  b.fill = K.Fill(b, math.min(9, h / 2), "raised")
+  b:SetSize(w or 40, h)
+  b.fill = K.Fill(b, pill and h / 2 or h >= 30 and 9 or h >= 26 and 8 or 7, "raised")
   b.label = K.Text(b, h >= 30 and 13 or 12, "text", true)
   b.label:SetPoint("CENTER")
+  local pad = h >= 30 and 13 or pill and 12 or 11
+  function b:Fit()
+    if w then return end
+    local extra = self.check and self.check:IsShown() and 14 or 0
+    self:SetWidth(math.ceil(self.label:GetStringWidth()) + 2 * pad + extra)
+    self.label:SetPoint("CENTER", extra / 2, 0)
+  end
+  -- Haken vor der Beschriftung
+  function b:Check(on)
+    if not self.check then
+      self.check = K.Image(self, "i_check.tga", 10, "ink")
+      self.check:SetPoint("RIGHT", self.label, "LEFT", -4, 0)
+    end
+    self.check:SetShown(on)
+    self:Fit()
+  end
   function b:Paint()
     local s = STYLES[self.style]
     self.fill:Set(self.hover and self.active and s[2] or s[1])
@@ -144,7 +162,7 @@ function K.Button(parent, text, w, h, style, onClick)
   end
   function b:Style(s) self.style = s; self:Paint() end
   function b:Active(on) self.active = on and true or false; self:SetEnabled(self.active); self:Paint() end
-  function b:Label(t) self.caption = t; self.label:SetText(t) end
+  function b:Label(t) self.caption = t; self.label:SetText(t); self:Fit() end
   b.active, b.style = true, style or "plain"
   b:Label(text)
   b:Paint()
@@ -168,6 +186,24 @@ function K.Switch(parent, onClick)
   b:SetScript("OnClick", onClick)
   b:Set(false)
   return b
+end
+
+-- Item-Symbol mit runden Ecken und Rand in Qualitätsfarbe
+function K.ItemIconFrame(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(36, 36)
+  f.icon = f:CreateTexture(nil, "ARTWORK")
+  f.icon:SetPoint("TOPLEFT", 1, -1)
+  f.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+  f.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  local mask = f:CreateMaskTexture()
+  mask:SetTexture(MEDIA .. "iconmask.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  mask:SetAllPoints(f.icon)
+  f.icon:AddMaskTexture(mask)
+  f.frame = K.Image(f, "iconframe.tga", 36, "text", "OVERLAY")
+  f.frame:SetPoint("CENTER")
+  function f:Set(texture, color) self.icon:SetTexture(texture); Tint(self.frame, color) end
+  return f
 end
 
 -- Kreis mit Anfangsbuchstaben

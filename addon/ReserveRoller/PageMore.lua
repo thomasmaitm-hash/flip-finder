@@ -40,16 +40,17 @@ NS.pages.more = {
     page.icon:SetPoint("RIGHT", -12, 0)
     page.icon.caption = "Symbolschalter"
     local t = Entry(m, 136, "Testlauf", "Beute durchspielen, nur für dich", 116)
-    page.test = K.Button(t, "", 92, 32, "accent", function() NS.ToggleTest(); NS.Render() end)
+    page.test = K.Button(t, "", nil, 32, "accent", function() NS.ToggleTest(); NS.Render() end)
     page.test:SetPoint("RIGHT", -12, 0)
     local r = Entry(m, 202, "Reserven", "Liste im Chat, nur für dich", 116)
-    K.Button(r, "Anzeigen", 92, 32, "plain", function() NS.ShowReserves() end):SetPoint("RIGHT", -12, 0)
+    K.Button(r, "Anzeigen", nil, 32, "plain", function() NS.ShowReserves() end):SetPoint("RIGHT", -12, 0)
     local d = Entry(m, 268, "Entzauberer", "", 116)
     page.enchanter = d.sub
-    K.Button(d, "Wählen", 92, 32, "plain", function() NS.Open("enchant") end):SetPoint("RIGHT", -12, 0)
+    K.Button(d, "Wählen", nil, 32, "plain", function() NS.Open("enchant") end):SetPoint("RIGHT", -12, 0)
     local e = Entry(m, 334, "Bonusliste", "Weitergeben", 186)
-    K.Button(e, "Import", 80, 32, "plain", function() ShowBox(page, false) end):SetPoint("RIGHT", -12, 0)
-    K.Button(e, "Export", 80, 32, "plain", function() ShowBox(page, true) end):SetPoint("RIGHT", -98, 0)
+    local import = K.Button(e, "Import", nil, 32, "plain", function() ShowBox(page, false) end)
+    import:SetPoint("RIGHT", -12, 0)
+    K.Button(e, "Export", nil, 32, "plain", function() ShowBox(page, true) end):SetPoint("RIGHT", import, "LEFT", -6, 0)
 
     local b = CreateFrame("Frame", nil, page)
     b:SetAllPoints()

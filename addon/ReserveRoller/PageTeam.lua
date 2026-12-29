@@ -90,7 +90,7 @@ local function Row(parent)
   f.avatar = K.Avatar(f)
   f.avatar:SetPoint("LEFT", 10, 0)
   f.head, f.sub = K.Lines(f, 52, 106)
-  f.button = K.Button(f, "", 90, 28, "plain", function() NS.Trust(f.entry.name, not f.entry.trusted) end)
+  f.button = K.Button(f, "", nil, 26, "plain", function() NS.Trust(f.entry.name, not f.entry.trusted) end)
   f.button:SetPoint("RIGHT", -10, 0)
   return f
 end
@@ -166,8 +166,9 @@ NS.pages.team = {
       local info = e.info
       if not e.typed and tab ~= "trusted" then info = (info and info .. "  ·  " or "") .. (offline and "offline" or "online") end
       row.sub:SetText(info or "Bonusliste wird abgeglichen")
-      row.button:Label(e.trusted and "Entfernen" or "Eintragen")
-      row.button:Style(e.trusted and "tab" or "plain")
+      row.button:Label(e.trusted and "Dabei" or "Eintragen")
+      row.button:Style(e.trusted and "accent" or "plain")
+      row.button:Check(e.trusted)
     end
     page.rows:Trim(#list)
     page.empty:SetText(EMPTY[tab])
