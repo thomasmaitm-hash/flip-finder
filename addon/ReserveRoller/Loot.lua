@@ -11,7 +11,8 @@ local SPECS = {
 }
 NS.SPECS = SPECS
 
-local active  -- { key, id, link, time, rolls = { { player, roll, spec }, ... } }
+local WARN = 5 -- Sekunden vor Schluss noch einmal ansagen
+local active  -- { key, id, link, time, limit, left, over, rolls = { { player, roll, spec, late }, ... } }
 local giving  -- { key, player, roll }
 
 local function Find(key)
@@ -23,12 +24,49 @@ local function Expire()
 end
 NS.ExpireRound = Expire
 
+-- ---------- Würfelzeit ----------
+-- Sekunden zum Würfeln nach dem Posten, 0 = ohne Timer
+function NS.RollTime() return NS.DB().rollTime or 30 end
+function NS.SetRollTime(sec)
+  NS.DB().rollTime = math.max(0, math.min(120, sec))
+  NS.Render()
+end
+
+local function Leaders(round)
+  local top, names = round.rolls[1], {}
+  if not top then return "keine Würfe" end
+  for _, r in ipairs(round.rolls) do
+    if r.spec == top.spec and r.roll == top.roll then names[#names + 1] = r.player end
+  end
+  return ("vorne: %s (%s, Wurf %d)"):format(table.concat(names, " und "), SPECS[top.spec].name, top.roll)
+end
+
+-- Zählt im Sekundentakt herunter. Vergeben wird nichts, das bleibt ein Klick.
+local function Tick(round)
+  C_Timer.After(1, function()
+    if active ~= round or not round.left then return end
+    round.left = round.left - 1
+    if round.left <= 0 then
+      round.left, round.over = nil, true
+      NS.Say(round.link .. ": Zeit ist um, " .. Leaders(round), "free")
+    else
+      if round.left == WARN and round.limit > 2 * WARN then NS.Say(("%s: noch %d Sekunden"):format(round.link, WARN), "free") end
+      Tick(round)
+    end
+    NS.Render()
+  end)
+end
+
 -- ---------- Ablauf ----------
 function NS.Post(e)
   if NS.Busy() then return NS.Print("Erst sind die reservierten Items dran, gleich noch einmal klicken.") end
   if giving then return end
   active = { key = e.key, id = e.id, link = e.link, time = time(), rolls = {} }
-  NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. (": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max), "free")
+  local limit = NS.RollTime()
+  if limit > 0 then active.limit, active.left = limit, limit end
+  NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. (": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max)
+    .. (limit > 0 and (" - %d Sekunden Zeit"):format(limit) or ""), "free")
+  if limit > 0 then Tick(active) end
   NS.Refresh()
   if NS.test then NS.TestRolls(active) end
 end
@@ -50,8 +88,9 @@ end
 function NS.AddRoll(target, who, roll, spec)
   if not active or active ~= target then return end
   for _, r in ipairs(active.rolls) do if r.player == who then return end end -- nur der erste Wurf zählt
-  table.insert(active.rolls, { player = who, roll = roll, spec = spec })
+  table.insert(active.rolls, { player = who, roll = roll, spec = spec, late = active.over })
   table.sort(active.rolls, function(a, b)
+    if a.late ~= b.late then return not a.late end
     if a.spec ~= b.spec then return a.spec < b.spec end
     if a.roll ~= b.roll then return a.roll > b.roll end
     return a.player < b.player
@@ -110,6 +149,7 @@ function NS.Cleared(key)
   local g = giving
   if g and g.key == key then
     giving = nil
+    if active and active.key == key then active.left = nil end -- schon vergeben, der Timer ist erledigt
     NS.Say(g.enchant and ("%s: kein Wurf, geht zum Entzaubern an >> %s <<"):format(g.link, g.player)
       or ("%s geht an >> %s << (%s, Wurf %d)"):format(g.link, g.player, SPECS[g.spec].name, g.roll), g.enchant and "enchant" or "win")
     if active and active.key == key then

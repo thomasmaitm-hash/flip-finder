@@ -47,7 +47,12 @@ NS.pages.more = {
     local d = Entry(m, 268, "Entzauberer", "", 116)
     page.enchanter = d.sub
     K.Button(d, "Wählen", nil, 32, "plain", function() NS.Open("enchant") end):SetPoint("RIGHT", -12, 0)
-    local e = Entry(m, 334, "Bonusliste", "Weitergeben", 186)
+    local z = Entry(m, 334, "Würfelzeit", "Für freie Items, nach dem Posten", 136)
+    K.Button(z, "+", 28, 28, "plain", function() NS.SetRollTime(NS.RollTime() + 5) end):SetPoint("RIGHT", -12, 0)
+    page.time = K.Text(z, 13, "text", true)
+    page.time:SetPoint("CENTER", z, "RIGHT", -68, 0)
+    K.Button(z, "−", 28, 28, "plain", function() NS.SetRollTime(NS.RollTime() - 5) end):SetPoint("RIGHT", -96, 0)
+    local e = Entry(m, 400, "Bonusliste", "Weitergeben", 186)
     local import = K.Button(e, "Import", nil, 32, "plain", function() ShowBox(page, false) end)
     import:SetPoint("RIGHT", -12, 0)
     K.Button(e, "Export", nil, 32, "plain", function() ShowBox(page, true) end):SetPoint("RIGHT", import, "LEFT", -6, 0)
@@ -89,6 +94,8 @@ NS.pages.more = {
   open = function(page) page.back() end,
   render = function(page)
     page.auto:Set(NS.DB().on)
+    local sec = NS.RollTime()
+    page.time:SetText(sec > 0 and sec .. " s" or "Aus")
     page.icon:Set(NS.IconShown())
     local d = NS.DB().enchant or {}
     page.enchanter:SetText(not d.main and not d.backup and "Bekommt Items, die keiner will"

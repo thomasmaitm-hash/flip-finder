@@ -16,6 +16,7 @@
 **Unreserved items, one click**
 - Post an item to the raid with one click.
 - Rolls are collected live, split into main spec (`/roll 100`) and off spec (`/roll 99`).
+- A roll timer (30 seconds by default) counts down and announces when time is up. Late rolls are marked.
 - Assign the item with a button.
 - Nobody rolled? Send it straight to your chosen enchanter, or to the backup if the enchanter is not in the raid.
 
@@ -74,6 +75,7 @@ Reserve Roller is an independent project and is not affiliated with LootReserve 
 **Nicht reservierte Items, mit einem Klick**
 - Item mit einem Klick im Raid posten.
 - Die Würfe erscheinen live, getrennt nach Mainspec (`/roll 100`) und Offspec (`/roll 99`).
+- Eine Würfelzeit (anfangs 30 Sekunden) läuft herunter und wird im Raid angesagt. Zu späte Würfe sind markiert.
 - Zuteilen per Knopf.
 - Niemand hat gewürfelt? Dann geht das Item direkt an deinen Entzauberer oder an den Ersatz, wenn er nicht im Raid ist.
 
