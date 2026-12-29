@@ -6,7 +6,7 @@ local shown = 1        -- 1 = neuester Raid
 local filter = "all"
 local FILTERS = { { "all", "Alle", 0.22 }, { "res", "Reserviert", 0.33 }, { "free", "Frei", 0.21 }, { "open", "Offen", 0.24 } }
 local HOW = {
-  auto = { "Automatisch", "accent" }, ms = { "Mainspec", "text" }, os = { "Offspec", "text" },
+  auto = { "Automatisch", "accent" }, self = { "Reserviert", "accent" }, ms = { "Mainspec", "text" }, os = { "Offspec", "text" },
   enchant = { "Entzaubert", "amber" }, hand = { "Von Hand", "text" },
 }
 

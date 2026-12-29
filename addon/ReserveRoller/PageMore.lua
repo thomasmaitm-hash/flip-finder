@@ -31,7 +31,7 @@ NS.pages.more = {
     local m = CreateFrame("Frame", nil, page)
     m:SetAllPoints()
     page.main = m
-    local a = Entry(m, 4, "Automatik", "Reservierte Items auswürfeln und verteilen", 66)
+    local a = Entry(m, 4, "Automatisch würfeln", "Aus: Reservierer würfeln selbst", 66)
     page.auto = K.Switch(a, function() NS.SetOn(not NS.DB().on) end)
     page.auto:SetPoint("RIGHT", -12, 0)
     page.auto.caption = "Automatikschalter"
@@ -47,7 +47,7 @@ NS.pages.more = {
     local d = Entry(m, 268, "Entzauberer", "", 116)
     page.enchanter = d.sub
     K.Button(d, "Wählen", nil, 32, "plain", function() NS.Open("enchant") end):SetPoint("RIGHT", -12, 0)
-    local z = Entry(m, 334, "Würfelzeit", "Für freie Items, nach dem Posten", 136)
+    local z = Entry(m, 334, "Würfelzeit", "Zeit zum Würfeln nach dem Posten", 136)
     K.Button(z, "+", 28, 28, "plain", function() NS.SetRollTime(NS.RollTime() + 5) end):SetPoint("RIGHT", -12, 0)
     page.time = K.Text(z, 13, "text", true)
     page.time:SetPoint("CENTER", z, "RIGHT", -68, 0)

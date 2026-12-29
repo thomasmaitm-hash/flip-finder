@@ -53,6 +53,20 @@ local function Run(t)
     NS.SaySole(e.link, first)
     done(first)
   end
+  if not NS.DB().on then -- die Spieler würfeln selbst: alles liegt als Karte zum Posten da
+    t.items = {}
+    for _, e in ipairs(t.reserved) do
+      e.count, e.res, e.allowed = 1, {}, {}
+      for _, p in ipairs(e.players) do
+        if not e.allowed[p] then e.res[#e.res + 1] = p end
+        e.allowed[p] = (e.allowed[p] or 0) + 1
+      end
+      t.items[#t.items + 1] = e
+    end
+    for _, e in ipairs(t.manual) do t.items[#t.items + 1] = e end
+    NS.Say("Automatisches Würfeln ist aus. Posten klicken, Würfe abwarten, zuteilen.")
+    return NS.Refresh()
+  end
   for _, e in ipairs(t.reserved) do e.state = "wait" end
   t.auto = t.reserved
   NS.Refresh()
@@ -85,13 +99,13 @@ function NS.ToggleTest()
 end
 
 -- Erfundene Würfe nach dem Posten
-function NS.TestRolls(target)
+function NS.TestRolls(target, reservers)
   local t = NS.test
-  for i, name in ipairs(NAMES) do
+  for i, name in ipairs(reservers or NAMES) do
     C_Timer.After(i * 0.8, function()
       if NS.test == t then
-        local spec = i % 2 == 1 and 1 or 2
-        NS.AddRoll(target, name, math.random(1, NS.SPECS[spec].max), spec)
+        local spec = (reservers or i % 2 == 1) and 1 or 2
+        NS.AddRoll(target, name, math.random(1, target.specs[spec].max), spec)
       end
     end)
   end

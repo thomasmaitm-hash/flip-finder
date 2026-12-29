@@ -129,6 +129,21 @@ local function SaySole(link, player, away)
   Say(("%s geht an >> %s <<, einzige Reserve%s"):format(link, player, Missing(away)), "win")
 end
 
+-- ". Weitere: Bert 60, Cora 12", höchster zuerst
+local function Others(rest)
+  table.sort(rest, function(x, y)
+    if x.total ~= y.total then return x.total > y.total end
+    return x.player < y.player
+  end)
+  local list = {}
+  for i, r in ipairs(rest) do list[i] = r.player .. " " .. RollText(r) end
+  return #list > 0 and ". Weitere: " .. table.concat(list, ", ") or ""
+end
+
+local function WinText(link, r, rest)
+  return ("%s geht an >> %s << mit %s%s"):format(link, r.player, RollText(r), Others(rest))
+end
+
 -- Liefert den Gewinner und die Würfe der entscheidenden Runde: { Spieler = { Wurf, ... } }
 -- view ist der Eintrag für die Anzeige: state, rolls = { { player, roll, bonus, total }, ... }, away
 local function Decide(entries, id, link, valid, cb, view, tie)
@@ -153,18 +168,11 @@ local function Decide(entries, id, link, valid, cb, view, tie)
         table.insert(result[p], r.total)
       end
     end
-    table.sort(rest, function(x, y)
-      if x.total ~= y.total then return x.total > y.total end
-      return x.player < y.player
-    end)
-    local others = {}
-    for i, r in ipairs(rest) do others[i] = r.player .. " " .. RollText(r) end
-    others = #others > 0 and ". Weitere: " .. table.concat(others, ", ") or ""
     if #top > 1 then
-      Say(("%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), others), "roll")
+      Say(("%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), Others(rest)), "roll")
       return Decide(top, id, link, valid, cb, view, true)
     end
-    Say(("%s geht an >> %s << mit %s%s"):format(link, top[1], RollText(seen[top[1]]), others), "win")
+    Say(WinText(link, seen[top[1]], rest), "win")
     cb(top[1], result)
   end, function(i, value)
     local r = view.rolls[i]
@@ -175,9 +183,8 @@ local function Decide(entries, id, link, valid, cb, view, tie)
 end
 
 -- ---------- Verteilen ----------
-local function CanRun(quiet)
+local function Ready(quiet)
   local why
-  if not db.on then return false end
   if not (LR:IsLootMethodMasterLooter() and IsMasterLooter()) then return false end
   if not S.CurrentSession then return false end
   if S.CurrentSession.AcceptingReserves then
@@ -224,7 +231,7 @@ end
 
 local function Remember(j)
   db.owed[j.key] = db.owed[j.key] or {}
-  table.insert(db.owed[j.key], { winner = j.winner, roll = j.roll, link = j.link, time = time() })
+  table.insert(db.owed[j.key], { winner = j.winner, roll = j.roll, how = j.how, link = j.link, time = time() })
 end
 
 -- Trägt die Würfe als laufenden Roll in LootReserve ein und schließt ihn dort ab.
@@ -292,9 +299,41 @@ local function Start(slot, info)
   end)
 end
 
+-- Verteilt ein reserviertes Item, um das die Spieler selbst gewürfelt haben.
+-- r: Zeile des Gewinners, rows: alle Würfe der Reservierer, sole: einziger Reservierer, ohne Wurf
+function NS.GiveReserved(e, r, rows, sole)
+  if job then return NS.Print("Es wird gerade noch ein Item verteilt.") end
+  if S.RequestedRoll then return NS.Print("In LootReserve läuft gerade ein anderer Roll. Beende ihn erst.") end
+  local _, reservedID = Reservers(e.id)
+  local view = { slot = e.slot, id = e.id, key = e.key, link = e.link, state = "give" }
+  local j = { slot = e.slot, id = e.id, link = e.link, key = e.key, item = LR.ItemCache:Item(e.link), view = view, winner = r.player, how = "self" }
+  auto[#auto + 1] = view
+  job = j
+  local names, rolls, rest = { r.player }, { [r.player] = { sole and NOT_ROLLED or r.total } }, {}
+  if sole then
+    SaySole(j.link, j.winner, e.away)
+  else
+    view.rolls = rows
+    for _, x in ipairs(rows) do
+      if x ~= r then
+        rest[#rest + 1] = x
+        names[#names + 1] = x.player
+        -- LootReserve nimmt den höchsten Wurf als Gewinner, höhere bleiben deshalb hier draußen
+        if x.player ~= r.player and x.total < r.total then
+          rolls[x.player] = rolls[x.player] or {}
+          table.insert(rolls[x.player], x.total)
+        end
+      end
+    end
+    Say(WinText(j.link, r, rest), "win")
+  end
+  NS.RecordRoll(names, j.winner, reservedID)
+  Award(j, rolls, sole)
+end
+
 local busyNoted
 Next = function()
-  if not looting or job or not CanRun(true) then return end
+  if not looting or job or not Ready(true) then return end
   local pending = S.PendingMasterLoot
   if S.RequestedRoll or pending and pending.Timeout >= time() then
     if S.RequestedRoll and not busyNoted then
@@ -307,7 +346,7 @@ Next = function()
   end
   for slot = 1, GetNumLootItems() do
     local info = slots[slot]
-    if info and not skipped[info.key] and GetLootSlotLink(slot) and (db.owed[info.key] or Reservers(info.id)) then
+    if info and not skipped[info.key] and GetLootSlotLink(slot) and (db.owed[info.key] or db.on and Reservers(info.id)) then
       return Start(slot, info)
     end
   end
@@ -360,13 +399,14 @@ end
 
 -- ---------- Schnittstelle für das Fenster (Window.lua) ----------
 NS.Print, NS.Say, NS.GiveDirect, NS.Decide, NS.SaySole = Print, Say, GiveDirect, Decide, SaySole
+NS.Bonus, NS.RollText, NS.WinText, NS.Missing = Bonus, RollText, WinText, Missing
 -- Reservierte Items dieser Beute: { slot, id, key, link, state, rolls, away, winner, roll }
 -- state: "wait", "roll", "give", "done" oder "fail" (gewonnen, aber nicht angekommen)
 function NS.AutoItems()
   if NS.test then return NS.test.auto end
   local list = {}
   for _, v in ipairs(auto) do
-    if v.state ~= "wait" or db.on and not skipped[v.key] and (db.owed[v.key] or Reservers(v.id)) then list[#list + 1] = v end
+    if v.state ~= "wait" or not skipped[v.key] and (db.owed[v.key] or db.on and Reservers(v.id)) then list[#list + 1] = v end
   end
   return list
 end
@@ -374,19 +414,35 @@ function NS.DB() return db end
 function NS.Busy() return job ~= nil end
 function NS.Looting() return NS.test or looting end
 function NS.IsMaster() return LR:IsLootMethodMasterLooter() and IsMasterLooter() end
--- Items, die von Hand vergeben werden: ohne Reserve, oder reserviert und kein Reservierer ist da
+-- Reserviertes Item, um das die Spieler selbst würfeln: wer darf wie oft
+local function SelfRoll(e, players)
+  local here, away = Eligible(players, e.slot)
+  e.away = away
+  if #here == 0 then return end
+  e.res, e.allowed = {}, {}
+  for _, p in ipairs(here) do
+    p = LR:Player(p)
+    if not e.allowed[p] then e.res[#e.res + 1] = p end
+    e.allowed[p] = (e.allowed[p] or 0) + 1
+  end
+end
+
+-- Items, die von Hand vergeben werden: ohne Reserve, oder reserviert und kein Reservierer ist da.
+-- Ohne automatisches Würfeln auch alle reservierten, dann mit res, allowed und away.
 function NS.ManualItems()
   if NS.test then return NS.test.items end
   local list, byKey = {}, {}
   if not looting or not NS.IsMaster() then return list end
   for slot = 1, GetNumLootItems() do
     local info = slots[slot]
-    if info and not db.owed[info.key] and (skipped[info.key] or not Reservers(info.id)) then
+    local players = info and not skipped[info.key] and Reservers(info.id)
+    if info and not db.owed[info.key] and (not players or not db.on and Ready(true)) then
       local e = byKey[info.key]
       if e then
         e.count = e.count + 1
       else
         e = { slot = slot, id = info.id, key = info.key, link = info.link, count = 1 }
+        if players then SelfRoll(e, players) end
         byKey[info.key] = e
         list[#list + 1] = e
       end
@@ -407,21 +463,26 @@ function events.ADDON_LOADED(name)
   end
   NS.InitIcon()
 end
-local function ReadLoot(l, try)
-  local missing = Snapshot()
-  LogLoot()
-  local wanted, run, shown = false, CanRun(true), {}
+-- Trägt die reservierten Items für die Anzeige ein. Liefert true, wenn etwas zu verteilen ist.
+local function ListReserved()
+  local wanted, run, shown = false, Ready(true), {}
   for _, v in ipairs(auto) do shown[v.slot] = true end
   for slot = 1, GetNumLootItems() do
     local info = slots[slot]
     if info and (db.owed[info.key] or Reservers(info.id)) then
       wanted = true
-      if run and not shown[slot] then
+      if run and not shown[slot] and (db.on or db.owed[info.key]) then
         auto[#auto + 1] = { slot = slot, id = info.id, key = info.key, link = info.link, state = "wait" }
       end
     end
   end
-  if wanted and CanRun(try > 1) then
+  return wanted
+end
+
+local function ReadLoot(l, try)
+  local missing = Snapshot()
+  LogLoot()
+  if ListReserved() and Ready(try > 1) then
     C_Timer.After(0.3, function() if looting == l then Next() end end)
   end
   if missing and try < LOAD_TRIES then
@@ -440,10 +501,12 @@ function events.LOOT_SLOT_CLEARED(slot)
   local info = slots[slot]
   if not info then return end
   slots[slot] = nil
+  local winner
   local owed = db.owed[info.key]
   if owed then
     local o = table.remove(owed, 1)
-    NS.LogDone(info.key, o.winner, "auto", o.roll)
+    NS.LogDone(info.key, o.winner, o.how or "auto", o.roll)
+    winner = o.winner
     if #owed == 0 then db.owed[info.key] = nil end
   else
     NS.LogDone(info.key, NS.Given(info.key))
@@ -458,7 +521,7 @@ function events.LOOT_SLOT_CLEARED(slot)
     waiting = nil
     Finish(job)
   end
-  NS.Cleared(info.key)
+  NS.Cleared(info.key, winner)
 end
 function events.LOOT_CLOSED()
   if job and not job.winner then Say(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.", "fail") end
@@ -482,7 +545,7 @@ f:SetScript("OnEvent", function(_, e, ...) events[e](...) end)
 
 -- ---------- Befehle ----------
 local function Status()
-  Print(db.on and "eingeschaltet" or "ausgeschaltet")
+  Print(db.on and "Automatisches Würfeln ist an." or "Automatisches Würfeln ist aus, die Spieler würfeln selbst.")
   local s = S.CurrentSession
   if not s then return Print("Auf diesem Charakter läuft keine LootReserve-Sitzung.") end
   local n = 0
@@ -512,16 +575,29 @@ function NS.StatusLine()
   if not NS.IsMaster() then return "Du bist nicht Plündermeister", "amber" end
   local n = 0
   for _, r in pairs(s.ItemReserves) do if #r.Players > 0 then n = n + 1 end end
-  if not db.on then return "Automatik ist aus", "amber" end
-  return "Bereit  ·  " .. n .. (n == 1 and " Item reserviert" or " Items reserviert"), "accent"
+  return (db.on and "Bereit  ·  " or "Selbst würfeln  ·  ") .. n .. (n == 1 and " Item reserviert" or " Items reserviert"), "accent"
 end
 
 function NS.SetOn(on)
   db.on = on
-  if not on then job, waiting, auto = nil, nil, {} end
+  if on then
+    NS.StopSelfRoll()
+    if looting then
+      local l = looting
+      ListReserved()
+      C_Timer.After(0.3, function() if looting == l then Next() end end)
+    end
+  else
+    if job and not job.winner then
+      Say(job.link .. ": Automatisches Würfeln ausgeschaltet, die bisherigen Würfe zählen nicht.", "fail")
+      DropView(job.view)
+      job, waiting = nil, nil
+    end
+    for i = #auto, 1, -1 do if auto[i].state == "wait" and not db.owed[auto[i].key] then table.remove(auto, i) end end
+  end
   NS.UpdateIcon()
   Status()
-  NS.Render()
+  NS.Refresh()
 end
 
 SLASH_RESERVEROLLER1 = "/srloot"

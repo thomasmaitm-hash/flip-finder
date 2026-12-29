@@ -188,6 +188,32 @@ function K.Switch(parent, onClick)
   return b
 end
 
+-- Haken mit Beschriftung, die ganze Zeile ist klickbar
+function K.Check(parent, w, text, onClick)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, 28)
+  b.box = CreateFrame("Frame", nil, b)
+  b.box:SetSize(22, 22)
+  b.box:SetPoint("LEFT", 2, 0)
+  b.fill, b.edge = K.Fill(b.box, 7, "well"), K.Edge(b.box, 8, "raisedOn")
+  b.mark = K.Image(b.box, "i_check.tga", 14, "ink", "OVERLAY")
+  b.mark:SetPoint("CENTER")
+  b.label = K.Text(b, 13, "text", true)
+  b.label:SetPoint("LEFT", 34, 0)
+  b.label:SetText(text)
+  b.note = K.Text(b, 12, "muted")
+  b.note:SetPoint("RIGHT", -4, 0)
+  b.caption = text
+  function b:Set(on, note)
+    self.fill:Set(on and "accent" or "well")
+    self.edge:Set(on and "accent" or "raisedOn")
+    self.mark:SetShown(on)
+    self.note:SetText(note)
+  end
+  b:SetScript("OnClick", onClick)
+  return b
+end
+
 -- Item-Symbol mit runden Ecken und Rand in Qualitätsfarbe
 function K.ItemIconFrame(parent)
   local f = CreateFrame("Frame", nil, parent)

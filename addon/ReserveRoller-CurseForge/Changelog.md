@@ -1,8 +1,9 @@
-# 2.4.0 (Beta)
+# 2.5.0 (Beta)
 
 **English**
 - New history page: every drop per raid with winner, roll and how it was handed out
 - Live view of the automatic rolls in the window: who is being rolled for, who leads, who wins
+- New checkbox "Automatisch würfeln": when off, reservers roll themselves and you assign with a click
 - Roll timer for unreserved items, 30 seconds by default, adjustable or off
 - Fewer and clearer raid messages, all in one language, marked with raid icons
 - Items the game had not finished loading when the loot was opened are no longer missed
@@ -10,7 +11,8 @@
 **Deutsch**
 - Neue Seite „Verlauf“: alle Drops je Raid mit Gewinner, Wurf und Art der Vergabe
 - Automatische Würfe live im Fenster: für wen gewürfelt wird, wer führt, wer gewinnt
-- Würfelzeit für freie Items, anfangs 30 Sekunden, einstellbar oder abschaltbar
+- Neuer Haken „Automatisch würfeln“: Ist er aus, würfeln die Reservierer selbst und du vergibst per Klick
+- Würfelzeit für Items zum Selbstwürfeln, anfangs 30 Sekunden, einstellbar oder abschaltbar
 - Weniger und klarere Zeilen im Raidchat, alle auf Deutsch und mit Raidsymbolen
 - Items, die das Spiel beim Öffnen der Beute noch nicht geladen hatte, werden nicht mehr übersehen
 

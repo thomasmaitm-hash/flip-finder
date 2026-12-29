@@ -11,6 +11,7 @@
 - When you open the loot, your character does one visible `/roll 100` per reserver, in turn. Nobody else has to roll.
 - Results go to raid chat, ties are rerolled, and the winner gets the item via master loot.
 - Only one reserver present? They get the item without a roll.
+- Prefer real rolls? Untick "Automatisch würfeln" and the reservers roll themselves. Rolls from players without a reserve are listed separately, and you assign with a click.
 - Reservers who are offline or not eligible for the loot are named and skipped.
 
 **Unreserved items, one click**
@@ -47,7 +48,7 @@ Other raid members do not need this addon.
 | `/srloot fenster` | Open or close the window |
 | `/srloot verlauf` | Open the loot history |
 | `/srloot test` | Start or stop the test mode |
-| `/srloot an`, `/srloot aus` | Automatic distribution on or off |
+| `/srloot an`, `/srloot aus` | Automatic rolling on or off |
 | `/srloot liste` | Show all reserves in your own chat |
 | `/srloot bonus` | Open the bonus page |
 | `/srloot symbol` | Show or hide the minimap button |
@@ -70,6 +71,7 @@ Reserve Roller is an independent project and is not affiliated with LootReserve 
 - Öffnest du die Beute, würfelt dein Charakter der Reihe nach für jeden Reservierer ein sichtbares `/roll 100`. Sonst muss niemand würfeln.
 - Die Ergebnisse stehen im Raidchat, bei Gleichstand wird neu gewürfelt, und der Gewinner bekommt das Item per Plündermeister.
 - Ist nur ein Reservierer da, bekommt er das Item ohne Wurf.
+- Lieber selbst würfeln lassen? Haken bei „Automatisch würfeln“ weg, dann würfeln die Reservierer selbst. Würfe ohne Reserve stehen getrennt darunter, und du vergibst per Klick.
 - Wer offline ist oder keinen Anspruch auf die Beute hat, wird genannt und übersprungen.
 
 **Nicht reservierte Items, mit einem Klick**

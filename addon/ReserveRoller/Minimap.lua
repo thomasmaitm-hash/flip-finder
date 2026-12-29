@@ -24,9 +24,9 @@ function NS.InitIcon()
     end,
     OnTooltipShow = function(tip)
       tip:AddLine("Reserve Roller")
-      tip:AddLine("Automatische Verteilung: " .. (NS.DB().on and "|cff40ff40an|r" or "|cffff4040aus|r"), 1, 1, 1)
+      tip:AddLine("Automatisch würfeln: " .. (NS.DB().on and "|cff40ff40an|r" or "|cffff4040aus|r"), 1, 1, 1)
       tip:AddLine("Linksklick: Fenster öffnen")
-      tip:AddLine("Rechtsklick: Automatik an oder aus")
+      tip:AddLine("Rechtsklick: Automatisches Würfeln an oder aus")
       tip:AddLine("Umschalt+Klick: Test starten oder beenden")
       tip:AddLine("Strg+Klick: Bad-Luck-Bonus (" .. (NS.BonusDB().on and "an" or "aus") .. ")")
     end,

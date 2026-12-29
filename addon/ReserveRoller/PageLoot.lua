@@ -9,7 +9,7 @@ local function ItemCard(parent)
   f.icon = K.ItemIconFrame(f)
   f.icon:SetPoint("LEFT", 10, 0)
   f.head, f.sub = K.Lines(f, 57, 118)
-  f.post = K.Button(f, "Posten", nil, 32, "gold", function() NS.Post(f.item) end)
+  f.post = K.Button(f, "Posten", nil, 32, "gold", function() if f.sole then NS.GiveSole(f.item) else NS.Post(f.item) end end)
   f.post:SetPoint("RIGHT", -10, 0)
   -- Restzeit als Balken am unteren Rand, läuft zwischen den Sekunden weich weiter
   f.bar = CreateFrame("Frame", nil, f)
@@ -92,6 +92,11 @@ local function AutoDetail(e)
   return #e.rolls .. " Reservierer"
 end
 
+local function BonusNote(r)
+  if not r.bonus or r.bonus == 0 then return "" end
+  return K.Colored(("   %d %s %d Bonus"):format(r.roll, r.bonus > 0 and "+" or "-", math.abs(r.bonus)), K.C.faint)
+end
+
 local function EnchantRow(parent)
   local f = K.Card(parent, W, 48)
   f.head, f.sub = K.Lines(f, 14, 128)
@@ -105,9 +110,10 @@ end
 NS.pages.loot = {
   build = function(page)
     page.scroll = K.Scroll(page, W)
-    page.scroll:SetPoint("TOPLEFT")
-    page.scroll:SetPoint("BOTTOMLEFT", 0, 6)
-    page.scroll:SetHeight(NS.PAGE_H - 6)
+    page.auto = K.Check(page, W, "Automatisch würfeln", function() NS.SetOn(not NS.DB().on) end)
+    page.auto:SetPoint("TOPLEFT", 0, -2)
+    page.scroll:SetPoint("TOPLEFT", 0, -36)
+    page.scroll:SetHeight(NS.PAGE_H - 42)
     local child = page.scroll.child
     page.autoLabel = K.Section(child)
     page.label = K.Section(child)
@@ -137,6 +143,7 @@ NS.pages.loot = {
   end,
   render = function(page)
     local items, auto, round, giving = NS.ManualItems(), NS.AutoItems(), NS.Round()
+    page.auto:Set(NS.DB().on, NS.DB().on and "Addon würfelt" or "Spieler würfeln selbst")
     page.empty:SetShown(#items + #auto == 0)
     page.scroll:SetShown(#items + #auto > 0)
     page.test:Label(NS.test and "Test beenden" or "Testlauf starten")
@@ -190,7 +197,7 @@ NS.pages.loot = {
           line.badge.edge:Set(lead and "accent" or "line")
           line.roll:SetText(r.total or "–")
           line.roll:Color(lead and "accent" or "muted")
-          line.name:SetText(r.player .. (r.bonus and r.bonus ~= 0 and K.Colored(("   %d %s %d Bonus"):format(r.roll, r.bonus > 0 and "+" or "-", math.abs(r.bonus)), K.C.faint) or ""))
+          line.name:SetText(r.player .. BonusNote(r))
           line.name:Color(K.PlayerColor(r.player))
           line.give:Hide()
           line.note:Show()
@@ -205,7 +212,7 @@ NS.pages.loot = {
     if #items > 0 then
       page.label:ClearAllPoints()
       page.label:SetPoint("TOPLEFT", 2, -(y + 4))
-      page.label:Set("Freie Beute", #items)
+      page.label:Set(NS.DB().on and "Freie Beute" or "Beute", #items)
       y = y + 28
     end
     for _, e in ipairs(items) do
@@ -224,18 +231,21 @@ NS.pages.loot = {
       card.head:Color(color)
       local n = on and #round.rolls or 0
       card.sub:SetText((e.count > 1 and e.count .. "×  ·  " or "")
-        .. (not on and "nicht reserviert" or n == 0 and (round.over and "keine Würfe" or "warte auf Würfe") or n == 1 and "1 Wurf" or n .. " Würfe")
+        .. (not on and (e.res and "Reserviert von " .. table.concat(e.res, ", ") or "nicht reserviert") or n == 0 and (round.over and "keine Würfe" or "warte auf Würfe") or n == 1 and "1 Wurf" or n .. " Würfe")
         .. (on and round.left and "  ·  noch " .. round.left .. " s" or on and round.over and "  ·  Zeit um" or ""))
       card.bar:Set(on and round.left or nil, on and round.limit)
-      card.post:Label(on and "Neu posten" or "Posten")
+      card.sole = not on and e.res and #e.res == 1
+      card.post:Label(on and "Neu posten" or card.sole and "Vergeben" or "Posten")
       card.post:Style(on and "plain" or "gold")
       card.post:Active(not giving)
       y = y + 56 + 8
       if on then
-        for spec, s in ipairs(NS.SPECS) do
-          nSpec = nSpec + 1
-          local row, count = page.specs:Get(nSpec), 0
+        for spec, s in ipairs(round.specs) do
+          local count = 0
           for _, r in ipairs(round.rolls) do if r.spec == spec then count = count + 1 end end
+          if round.allowed and spec == 2 and count == 0 then break end -- Würfe ohne Reserve nur zeigen, wenn es welche gibt
+          nSpec = nSpec + 1
+          local row = page.specs:Get(nSpec)
           row:ClearAllPoints()
           row:SetPoint("TOPLEFT", 0, -y)
           K.Tint(row.bar, s.color)
@@ -253,9 +263,9 @@ NS.pages.loot = {
               line:ClearAllPoints()
               line:SetPoint("TOPLEFT", 0, -y)
               line.badge.edge:Set(s.color)
-              line.roll:SetText(r.roll)
+              line.roll:SetText(r.total)
               line.roll:Color(s.color)
-              line.name:SetText(r.player .. (r.late and K.Colored("   zu spät", K.C.faint) or ""))
+              line.name:SetText(r.player .. BonusNote(r) .. (r.late and K.Colored("   zu spät", K.C.faint) or ""))
               line.name:Color(K.PlayerColor(r.player))
               line.give:Style(r == round.rolls[1] and "gold" or "plain")
               line.give:Active(not giving)
@@ -264,7 +274,7 @@ NS.pages.loot = {
           end
           y = y + 6
         end
-        if n == 0 then
+        if n == 0 and (not round.allowed or not round.left) then -- bei Reserven erst nach Ablauf der Zeit
           local who = NS.Enchanter()
           page.enchant:ClearAllPoints()
           page.enchant:SetPoint("TOPLEFT", 0, -y)
