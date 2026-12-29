@@ -329,6 +329,9 @@ function K.PlayerColor(name)
   local _, file = LootReserve:UnitClass(name)
   return K.ClassColor(file)
 end
+function K.Colored(text, c)
+  return ("|cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, text)
+end
 function K.QualityColor(q)
   local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
   return c and { c.r, c.g, c.b } or C.text

@@ -5,11 +5,14 @@ local LR = LootReserve
 local S = LR.Server
 local NOT_ROLLED = LR.Constants.RollType.NotRolled
 local ROLL_TIMEOUT, GIVE_RETRY, GIVE_TIMEOUT, OWED_DAYS = 4, 2, 6, 1
+local RESULT_STAYS = 8 -- Sekunden, die das Ergebnis nach dem Schließen der Beute sichtbar bleibt
+local TEST_PACE = 0.7 -- Sekunden je Wurf im Testlauf
 local LOAD_WAIT, LOAD_TRIES = 0.3, 10 -- Warten auf Items, die das Spiel noch nicht geladen hat
 
 local db
 local slots = {}      -- [Lootplatz] = { id, link, key } vom Öffnen des Fensters
 local skipped = {}    -- Items, die bei diesem Öffnen nicht verteilt werden
+local auto = {}       -- reservierte Items der offenen Beute für die Anzeige, siehe NS.AutoItems
 local looting, job, waiting
 local localRolls = false -- true, sobald /roll-Ergebnisse nicht lesbar sind
 local Next
@@ -58,13 +61,17 @@ end
 
 -- ---------- Würfeln ----------
 -- Würfelt der Reihe nach je Eintrag ein echtes /roll 1-100, damit der Raid mitlesen kann.
-local function RollFor(entries, cb)
-  local rolls, i = {}, 0
+-- progress(i, Wurf) meldet jeden Wurf sofort.
+local function RollFor(entries, cb, progress)
+  local rolls, i, test = {}, 0, NS.test
   local function step(value)
-    if value then rolls[i] = value end
+    if value then rolls[i] = value; progress(i, value) end
     i = i + 1
     if i > #entries then waiting = nil; return cb(rolls) end
-    if NS.test or localRolls or not RandomRoll then return step(math.random(1, 100)) end
+    if test then
+      return C_Timer.After(TEST_PACE, function() if NS.test == test then step(math.random(1, 100)) end end)
+    end
+    if localRolls or not RandomRoll then return step(math.random(1, 100)) end
     local token = {}
     waiting = { token = token, step = step }
     C_Timer.After(i == 1 and 0.5 or 0.3, function()
@@ -98,38 +105,68 @@ local function Bonus(player, id)
   return (m and m.RollBonus and m.RollBonus[id] or 0) + NS.LuckBonus(player, id)
 end
 
+-- "Anna 60 (40+20)", ohne Bonus nur "Anna 40"
+local function RollText(r)
+  if r.bonus == 0 then return tostring(r.total) end
+  return ("%d (%d%s%d)"):format(r.total, r.roll, r.bonus > 0 and "+" or "-", math.abs(r.bonus))
+end
+
+local function Numbered(names)
+  local list = {}
+  for i, p in ipairs(names) do list[i] = i .. ". " .. p end
+  return table.concat(list, ", ")
+end
+
+local function Missing(away)
+  return away and #away > 0 and " (nicht da: " .. table.concat(away, ", ") .. ")" or ""
+end
+
+local function SaySole(link, player, away)
+  Say(("%s geht an %s, einzige Reserve%s"):format(link, player, Missing(away)))
+end
+
 -- Liefert den Gewinner und die Würfe der entscheidenden Runde: { Spieler = { Wurf, ... } }
-local function Decide(entries, id, link, valid, cb, tie)
-  Say(("%s: ich würfle der Reihe nach für %s"):format(link, table.concat(entries, ", ")))
+-- view ist der Eintrag für die Anzeige: state, rolls = { { player, roll, bonus, total }, ... }, away
+local function Decide(entries, id, link, valid, cb, view, tie)
+  view.state, view.tie, view.rolls = "roll", tie, {}
+  for i, p in ipairs(entries) do view.rolls[i] = { player = p } end
+  if not tie then Say(("%s: Ich würfle für %s%s"):format(link, Numbered(entries), Missing(view.away))) end
+  NS.Render()
   RollFor(entries, function(rolls)
     if not valid() then return end
-    local best, parts = nil, {}
-    for i, p in ipairs(entries) do
-      local bonus = tie and 0 or Bonus(p, id) -- beim Stechen zählt nur noch der Wurf
-      parts[i] = p .. " " .. rolls[i]
-      if bonus ~= 0 then
-        parts[i] = ("%s %s %d = %d"):format(parts[i], bonus > 0 and "+" or "-", math.abs(bonus), rolls[i] + bonus)
-      end
-      rolls[i] = rolls[i] + bonus
-      if not best or rolls[i] > best then best = rolls[i] end
-    end
-    Say(link .. ": " .. table.concat(parts, ", "))
-    local top, seen, result = {}, {}, {}
-    for i, p in ipairs(entries) do
+    local best
+    for _, r in ipairs(view.rolls) do if not best or r.total > best then best = r.total end end
+    local top, seen, result, rest = {}, {}, {}, {}
+    for _, r in ipairs(view.rolls) do
+      local p = r.player
       result[p] = result[p] or {}
-      if rolls[i] < best then
-        table.insert(result[p], rolls[i])
+      if r.total < best then
+        table.insert(result[p], r.total)
+        rest[#rest + 1] = r
       elseif not seen[p] then -- derselbe Höchstwurf eines Spielers zählt nur einmal
-        seen[p] = true
+        seen[p] = r
         top[#top + 1] = p
-        table.insert(result[p], rolls[i])
+        table.insert(result[p], r.total)
       end
     end
+    table.sort(rest, function(x, y)
+      if x.total ~= y.total then return x.total > y.total end
+      return x.player < y.player
+    end)
+    local others = {}
+    for i, r in ipairs(rest) do others[i] = r.player .. " " .. RollText(r) end
+    others = #others > 0 and ". Weitere: " .. table.concat(others, ", ") or ""
     if #top > 1 then
-      Say("Gleichstand, es wird neu gewürfelt.")
-      return Decide(top, id, link, valid, cb, true)
+      Say(("%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), others))
+      return Decide(top, id, link, valid, cb, view, true)
     end
+    Say(("%s geht an %s mit %s%s"):format(link, top[1], RollText(seen[top[1]]), others))
     cb(top[1], result)
+  end, function(i, value)
+    local r = view.rolls[i]
+    r.roll, r.bonus = value, tie and 0 or Bonus(r.player, id) -- beim Stechen zählt nur noch der Wurf
+    r.total = r.roll + r.bonus
+    NS.Render()
   end)
 end
 
@@ -151,8 +188,14 @@ local function Finish(j)
   C_Timer.After(0.3, function() Next(); NS.Refresh() end)
 end
 
+-- Entfernt den Eintrag aus der Anzeige
+local function DropView(view)
+  for i, v in ipairs(auto) do if v == view then table.remove(auto, i); return end end
+end
+
 local function GiveUp(j, why)
   skipped[j.key] = true
+  if db.owed[j.key] then j.view.state = "fail" else DropView(j.view) end
   Say(j.link .. ": " .. why)
   Finish(j)
 end
@@ -187,12 +230,24 @@ local function Award(j, rolls, sole)
   S.RequestedRoll = { Item = j.item, StartTime = time(), Players = rolls }
   S.SaveProfile.RequestedRoll = S.RequestedRoll
   WatchDelivery(j)
-  S:FinishRollRequest(j.item, sole)
+  j.view.state, j.view.winner, j.view.roll = "give", j.winner, j.roll
+  NS.Render()
+  -- Den Gewinner hat das Addon schon angesagt. LootReserve soll ihn nicht noch einmal auf Englisch posten,
+  -- aber weiter an alle melden, die LootReserve haben. Mit Gildenansage läuft es dort wie gewohnt.
+  local silent = not S.Settings.ChatAnnounceWinToGuild
+  if silent and sole then
+    LR.Comm:SendWinner(j.winner, j.item, { j.winner }, {})
+  elseif silent then
+    local best, winners, losers = S:GetWinningRollAndPlayers(S.RequestedRoll)
+    if winners then LR.Comm:BroadcastWinner(j.item, winners, losers, best, nil, LR.Constants.WonRollPhase.Reserve) end
+  end
+  S:FinishRollRequest(j.item, sole, silent)
   if job == j and not S.Settings.RollMasterLoot then S:MasterLootItem(j.item, j.winner) end
 end
 
 local function Start(slot, info)
-  local j = { slot = slot, id = info.id, link = info.link, key = info.key, item = LR.ItemCache:Item(info.link) }
+  local j = { slot = slot, id = info.id, link = info.link, key = info.key, item = LR.ItemCache:Item(info.link), view = {} }
+  for _, v in ipairs(auto) do if v.slot == slot then j.view = v end end
   job = j
   local function valid() return job == j and looting end
   j.item:OnCache(function()
@@ -200,6 +255,8 @@ local function Start(slot, info)
     local owed = db.owed[j.key] and db.owed[j.key][1]
     if owed then -- schon ausgewürfelt, nur noch nicht übergeben
       j.winner = owed.winner
+      j.view.state, j.view.winner, j.view.roll = "give", owed.winner, owed.roll
+      NS.Render()
       Say(("%s: neuer Versuch, geht an %s (bereits gewonnen)"):format(j.link, j.winner))
       WatchDelivery(j)
       S:MasterLootItem(j.item, j.winner)
@@ -211,13 +268,14 @@ local function Start(slot, info)
     if #here == 0 then
       return GiveUp(j, "kein Reservierer ist da (" .. table.concat(away, ", ") .. "). Das Item wird von Hand vergeben.")
     end
-    if #away > 0 then Say(("%s: nicht dabei und ohne Wurf: %s"):format(j.link, table.concat(away, ", "))) end
+    j.view.away = away
     local unique, count = {}, 0
     for _, p in ipairs(here) do
       if not unique[p] then unique[p] = true; count = count + 1 end
     end
     if count == 1 then
       j.winner = here[1]
+      SaySole(j.link, j.winner, away)
       NS.RecordRoll(here, j.winner, reservedID)
       return Award(j, { [j.winner] = { NOT_ROLLED } }, true)
     end
@@ -226,7 +284,7 @@ local function Start(slot, info)
       if S.RequestedRoll then return GiveUp(j, "in LootReserve läuft gerade ein anderer Roll. Das Item geht von Hand an " .. winner .. ".") end
       NS.RecordRoll(here, winner, reservedID)
       Award(j, rolls)
-    end)
+    end, j.view)
   end)
 end
 
@@ -297,7 +355,17 @@ local function LogLoot()
 end
 
 -- ---------- Schnittstelle für das Fenster (Window.lua) ----------
-NS.Print, NS.Say, NS.GiveDirect, NS.Decide = Print, Say, GiveDirect, Decide
+NS.Print, NS.Say, NS.GiveDirect, NS.Decide, NS.SaySole = Print, Say, GiveDirect, Decide, SaySole
+-- Reservierte Items dieser Beute: { slot, id, key, link, state, rolls, away, winner, roll }
+-- state: "wait", "roll", "give", "done" oder "fail" (gewonnen, aber nicht angekommen)
+function NS.AutoItems()
+  if NS.test then return NS.test.auto end
+  local list = {}
+  for _, v in ipairs(auto) do
+    if v.state ~= "wait" or db.on and not skipped[v.key] and (db.owed[v.key] or Reservers(v.id)) then list[#list + 1] = v end
+  end
+  return list
+end
 function NS.DB() return db end
 function NS.Busy() return job ~= nil end
 function NS.Looting() return NS.test or looting end
@@ -338,9 +406,16 @@ end
 local function ReadLoot(l, try)
   local missing = Snapshot()
   LogLoot()
-  local wanted
-  for _, info in pairs(slots) do
-    if db.owed[info.key] or Reservers(info.id) then wanted = true end
+  local wanted, run, shown = false, CanRun(true), {}
+  for _, v in ipairs(auto) do shown[v.slot] = true end
+  for slot = 1, GetNumLootItems() do
+    local info = slots[slot]
+    if info and (db.owed[info.key] or Reservers(info.id)) then
+      wanted = true
+      if run and not shown[slot] then
+        auto[#auto + 1] = { slot = slot, id = info.id, key = info.key, link = info.link, state = "wait" }
+      end
+    end
   end
   if wanted and CanRun(try > 1) then
     C_Timer.After(0.3, function() if looting == l then Next() end end)
@@ -353,7 +428,7 @@ end
 function events.LOOT_OPENED()
   NS.EndTest()
   local l = {}
-  slots = {}
+  slots, auto = {}, {}
   looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
   ReadLoot(l, 1)
 end
@@ -369,6 +444,12 @@ function events.LOOT_SLOT_CLEARED(slot)
   else
     NS.LogDone(info.key, NS.Given(info.key))
   end
+  for i = #auto, 1, -1 do
+    local v = auto[i]
+    if v.slot == slot and v.state ~= "done" then
+      if v.winner then v.state = "done" else table.remove(auto, i) end
+    end
+  end
   if job and job.slot == slot then
     waiting = nil
     Finish(job)
@@ -378,6 +459,13 @@ end
 function events.LOOT_CLOSED()
   if job and not job.winner then Say(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.") end
   looting, job, waiting = nil, nil, nil
+  for i = #auto, 1, -1 do
+    if auto[i].state ~= "done" and auto[i].state ~= "fail" then table.remove(auto, i) end
+  end
+  local last = auto
+  C_Timer.After(RESULT_STAYS, function() -- das Ergebnis bleibt noch kurz stehen
+    if auto == last and #last > 0 then auto = {}; NS.Refresh() end
+  end)
   NS.Refresh()
 end
 function events.CHAT_MSG_SYSTEM(text)
@@ -426,7 +514,7 @@ end
 
 function NS.SetOn(on)
   db.on = on
-  if not on then job, waiting = nil, nil end
+  if not on then job, waiting, auto = nil, nil, {} end
   NS.UpdateIcon()
   Status()
   NS.Render()

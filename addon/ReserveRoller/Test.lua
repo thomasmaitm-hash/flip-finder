@@ -33,25 +33,30 @@ local function Run(t)
     for _ = 1, e.count do drops[#drops + 1] = { key = e.key, id = e.id, link = e.link } end
   end
   NS.LogDrops(drops)
-  for _, e in ipairs(t.reserved) do
+  local function step(i)
     if NS.test ~= t then return end
+    local e = t.reserved[i]
+    if not e then
+      t.items = t.manual
+      NS.Say("Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll 100 oder /roll 99 machen.")
+      return NS.Refresh()
+    end
     local function done(winner, rolls)
-      NS.LogDone(e.key, winner, "auto", rolls and math.max(unpack(rolls[winner])))
-      NS.Say(e.link .. " ginge jetzt automatisch an " .. winner .. ".")
+      e.state, e.winner, e.roll = "done", winner, rolls and math.max(unpack(rolls[winner]))
+      NS.LogDone(e.key, winner, "auto", e.roll)
       NS.Render()
+      C_Timer.After(1, function() step(i + 1) end)
     end
     local first, contested = e.players[1], false
     for _, p in ipairs(e.players) do if p ~= first then contested = true end end
-    if contested then
-      NS.Decide(e.players, e.id, e.link, function() return NS.test == t end, done)
-    else
-      NS.Say(e.link .. ": nur " .. first .. " hat reserviert, kein Wurf nötig.")
-      done(first)
-    end
+    if contested then return NS.Decide(e.players, e.id, e.link, function() return NS.test == t end, done, e) end
+    NS.SaySole(e.link, first)
+    done(first)
   end
-  t.items = t.manual
-  NS.Say("Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll 100 oder /roll 99 machen.")
+  for _, e in ipairs(t.reserved) do e.state = "wait" end
+  t.auto = t.reserved
   NS.Refresh()
+  step(1)
 end
 
 function NS.ToggleTest()
@@ -59,7 +64,7 @@ function NS.ToggleTest()
   if NS.Looting() then return NS.Print("Schließ erst das Beutefenster, dann geht der Test.") end
   NS.ResetRolls()
   local reserved, real = ReservedItems()
-  local t = { items = {}, reserved = reserved, manual = {
+  local t = { items = {}, auto = {}, reserved = reserved, manual = {
     { id = SAMPLES[3], key = "test:1", count = 1 },
     { id = SAMPLES[4], key = "test:2", count = 2 },
   } }

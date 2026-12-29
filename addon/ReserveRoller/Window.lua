@@ -138,8 +138,8 @@ end
 -- Nach jeder Änderung an der Beute
 function NS.Refresh()
   NS.ExpireRound()
-  local n = #NS.ManualItems()
-  if n > 0 and shownFor ~= NS.Looting() then -- von Hand geschlossen bleibt es bis zur nächsten Beute zu
+  local n = #NS.ManualItems() + #NS.AutoItems()
+  if n > 0 and NS.Looting() and shownFor ~= NS.Looting() then -- von Hand geschlossen bleibt es bis zur nächsten Beute zu
     shownFor = NS.Looting()
     if not (frame and frame:IsShown()) then auto = true end
     return NS.Open("loot")

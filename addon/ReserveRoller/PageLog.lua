@@ -37,15 +37,10 @@ local function Row(parent)
   return f
 end
 
-local function Colored(name, class)
-  local c = K.ClassColor(class)
-  return ("|cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, name)
-end
-
 local function Detail(e)
   if not e.done then return e.res and "Reserviert von " .. table.concat(e.res, ", ") or "Nicht reserviert" end
   if not e.winner then return "Empfänger unbekannt" end
-  local text = Colored(e.winner, e.class)
+  local text = K.Colored(e.winner, K.ClassColor(e.class))
   if e.roll then return text .. "  ·  Wurf " .. e.roll end
   if e.how == "auto" then return text .. "  ·  ohne Wurf" end
   return text
