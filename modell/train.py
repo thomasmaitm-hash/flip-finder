@@ -9,6 +9,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor as Boost
 warnings.filterwarnings('ignore')
 API = 'https://umbralmarket.com/api/forever/v1'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model.txt')
+OWN, WEIGHT = ('eu', 111), 12  # Auktionshaus des Nutzers (PvE EU Allianz) zählt beim Lernen mehr; am 29.12.2026 in zwei Wochen geprüft: dort genauer, sonst nicht schlechter
 HOUSES = (110, 113, 111, 114, 119, 120, 123, 124)
 X = 'd1 d2 d3 d7 a3 a7 a14 m7 lo hi vol q1 q7 ql mim mem mim7 rel rel7 o1 mk1 mk7 cls ql2 sold price wd fall'.split()
 MODELS = [('p2', 2, None), ('p3', 3, None), ('lo', 3, .125), ('hi', 3, .875)]
@@ -46,14 +47,15 @@ def region(args):
                  mim=mi - s, mem=me - s, mim7=(mi - s) - roll(mi - s, 7, 4).mean(), rel=rel, rel7=rel - roll(rel, 7, 4).mean(), o1=ot.diff(), mk1=col(dm), mk7=col(mk.diff(7)),
                  cls=row([meta[i][1] for i in ids]), ql2=row([meta[i][2] for i in ids]), sold=row(np.log1p(sold)), price=s, t=col(range(n)), wd=col([pd.Timestamp(x, unit='s').dayofweek for x in days]),
                  fall=roll(s, 3, 2).mean() - roll(s.shift(20), 10, 5).mean(), f2=s.shift(-2), f3=s.shift(-3))
-        D = pd.DataFrame({c: x.values.ravel().astype('float32') for c, x in f.items()}); D['reg'] = r
+        D = pd.DataFrame({c: x.values.ravel().astype('float32') for c, x in f.items()}); D['reg'] = r; D['own'] = (r, h) == OWN
         out.append(D[(D.t >= 8) & D.price.notna() & D.a7.notna()])
     return pd.concat(out)
 
 def fit(job):
     (name, H, q), until = job
     y = D[f'f{H}'] - D.price; ok = y.notna() & (D.t + H <= until); tr = D[ok]; tr = tr.sample(min(len(tr), 400000), random_state=1)
-    m = Boost(loss='quantile' if q else 'absolute_error', quantile=q, max_iter=150, learning_rate=.08, max_leaf_nodes=31, min_samples_leaf=200, l2_regularization=5, random_state=1).fit(tr[X].astype('float64'), y[tr.index].clip(-1.2, 1.2))
+    tr = pd.concat([tr[~tr.own], D[ok & D.own]]); w = np.where(tr.own, WEIGHT, 1.0)
+    m = Boost(loss='quantile' if q else 'absolute_error', quantile=q, max_iter=150, learning_rate=.08, max_leaf_nodes=31, min_samples_leaf=200, l2_regularization=5, random_state=1).fit(tr[X].astype('float64'), y[tr.index].clip(-1.2, 1.2), sample_weight=w)
     lines = [f'M {name} {float(np.ravel(m._baseline_prediction)[0]):.9g}']
     for p in m._predictors:
         lines.append(' '.join(f"{v['value']:.6g}" if v['is_leaf'] else f"{v['feature_idx']},{min(max(v['num_threshold'], -1e30), 1e30):.9g},{v['left']},{v['right']},{v['missing_go_to_left']}" for v in p[0].nodes))
@@ -90,6 +92,7 @@ if __name__ == '__main__':
     err = lambda z: (np.exp(np.median(np.abs(z))) - 1) * 100
     p3 = predict(probe, 'p3', V); clear = (p3 < -.1) | (p3 > .15); hit = 100 * ((p3 > 0) == (y > 0))[clear].mean()
     print(f'Zeilen {len(D)}, Prüftage {te.t.nunique()}. Preisfehler nach 3 Tagen: Modell {err(y - p3):.1f} %, "Preis bleibt gleich" {err(y):.1f} %. Richtung richtig: {hit:.1f} %')
+    o = te.own.values; print(f'Nur PvE EU Allianz: Modell {err((y - p3)[o]):.1f} %, "Preis bleibt gleich" {err(y[o]):.1f} %. Richtung richtig: {100 * ((p3 > 0) == (y > 0))[clear & o].mean():.1f} %')
     ok = len(D) > 300000 and err(y - p3) < err(y) * .95 and hit > 65 and all(np.isfinite(predict(new, n, V[:5000])).all() for n, _, _ in MODELS)
     if ok and os.path.exists(OUT):
         # das neue Modell darf an denselben Tagen nicht schlechter sein als das bisherige
