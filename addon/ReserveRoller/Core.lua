@@ -1,0 +1,371 @@
+-- Reserve Roller: würfelt für die Reservierer aus LootReserve und verteilt das Item per Plündermeister.
+-- Ansage des Gewinners, Verlauf und Austragen der Reserve übernimmt LootReserve selbst.
+local _, NS = ...
+local LR = LootReserve
+local S = LR.Server
+local NOT_ROLLED = LR.Constants.RollType.NotRolled
+local CHANNEL = LR.Constants.ChatAnnouncement.RollStartReserved
+local ROLL_TIMEOUT, GIVE_RETRY, GIVE_TIMEOUT, OWED_DAYS = 4, 2, 6, 1
+
+local db
+local slots = {}      -- [Lootplatz] = { id, link, key } vom Öffnen des Fensters
+local skipped = {}    -- Items, die bei diesem Öffnen nicht verteilt werden
+local looting, job, waiting
+local localRolls = false -- true, sobald /roll-Ergebnisse nicht lesbar sind
+local Next
+
+local function Print(msg) print("|cff66ccffReserve Roller:|r " .. msg) end
+local function Say(msg) LR:SendChatMessage(msg, S:GetChatChannel(CHANNEL)) end
+local function Secret(v) return issecretvalue and issecretvalue(v) end
+
+-- ---------- LootReserve auslesen ----------
+local function Reservers(id)
+  local s = S.CurrentSession
+  if not s then return end
+  local r = s.ItemReserves[id]
+  if not r and S.ReservableRewardIDs[id] then
+    id = LR.Data:GetToken(id)
+    r = id and s.ItemReserves[id]
+  end
+  if r and #r.Players > 0 then return r.Players, id end
+end
+
+-- Teilt die Reservierer in anwesende und fehlende. Mehrfache Reserven ergeben mehrere Würfe,
+-- wenn das in LootReserve so eingestellt ist.
+local function Eligible(players, slot)
+  local cands, any = {}, false
+  if slot then
+    for i = 1, MAX_RAID_MEMBERS or 40 do
+      local c = GetMasterLootCandidate(slot, i)
+      if c then cands[LR:Player(c)] = true; any = true end
+    end
+  end
+  local here, away, seen = {}, {}, {}
+  for _, p in ipairs(players) do
+    local ok = LR:IsPlayerOnline(p) and (not any or cands[LR:Player(p)])
+    if ok and (S.Settings.AllowMultipleRollsOnReserves or not seen[p]) then
+      here[#here + 1] = p
+    elseif not ok and not seen[p] then
+      away[#away + 1] = p
+    end
+    seen[p] = true
+  end
+  return here, away
+end
+
+-- ---------- Würfeln ----------
+-- Würfelt der Reihe nach je Eintrag ein echtes /roll 1-100, damit der Raid mitlesen kann.
+local function RollFor(entries, cb)
+  local rolls, i = {}, 0
+  local function step(value)
+    if value then rolls[i] = value end
+    i = i + 1
+    if i > #entries then waiting = nil; return cb(rolls) end
+    if localRolls or not RandomRoll then return step(math.random(1, 100)) end
+    local token = {}
+    waiting = { token = token, step = step }
+    C_Timer.After(i == 1 and 0.5 or 0.3, function()
+      if waiting and waiting.token == token then waiting.armed = true; RandomRoll(1, 100) end
+    end)
+    C_Timer.After(ROLL_TIMEOUT, function()
+      if waiting and waiting.token == token then
+        localRolls, waiting = true, nil
+        Say("/roll ist gerade nicht lesbar, die restlichen Würfe macht das Addon.")
+        step(math.random(1, 100))
+      end
+    end)
+  end
+  step()
+end
+
+local rollPattern = LR:FormatToRegexp(RANDOM_ROLL_RESULT)
+local function OnSystemMessage(text)
+  if not waiting or not waiting.armed or Secret(text) then return end
+  local who, roll, min, max = text:match(rollPattern)
+  if not who or tonumber(min) ~= 1 or tonumber(max) ~= 100 then return end
+  if who ~= UnitName("player") and not LR:IsMe(who) then return end
+  local w = waiting
+  waiting = nil
+  w.step(tonumber(roll))
+  return true
+end
+
+local function Bonus(player, id)
+  local m = S.CurrentSession and S.CurrentSession.Members[player]
+  return m and m.RollBonus and m.RollBonus[id] or 0
+end
+
+-- Liefert den Gewinner und die Würfe der entscheidenden Runde: { Spieler = { Wurf, ... } }
+local function Decide(entries, id, link, valid, cb)
+  Say(("%s: ich würfle der Reihe nach für %s"):format(link, table.concat(entries, ", ")))
+  RollFor(entries, function(rolls)
+    if not valid() then return end
+    local best, parts = nil, {}
+    for i, p in ipairs(entries) do
+      local bonus = Bonus(p, id)
+      rolls[i] = rolls[i] + bonus
+      parts[i] = p .. " " .. rolls[i] .. (bonus ~= 0 and (" (Bonus %+d)"):format(bonus) or "")
+      if not best or rolls[i] > best then best = rolls[i] end
+    end
+    Say(link .. ": " .. table.concat(parts, ", "))
+    local top, seen, result = {}, {}, {}
+    for i, p in ipairs(entries) do
+      result[p] = result[p] or {}
+      if rolls[i] < best then
+        table.insert(result[p], rolls[i])
+      elseif not seen[p] then -- derselbe Höchstwurf eines Spielers zählt nur einmal
+        seen[p] = true
+        top[#top + 1] = p
+        table.insert(result[p], rolls[i])
+      end
+    end
+    if #top > 1 then
+      Say("Gleichstand, es wird neu gewürfelt.")
+      return Decide(top, id, link, valid, cb)
+    end
+    cb(top[1], result)
+  end)
+end
+
+-- ---------- Verteilen ----------
+local function CanRun(quiet)
+  local why
+  if not db.on then return false end
+  if not (LR:IsLootMethodMasterLooter() and IsMasterLooter()) then return false end
+  if not S.CurrentSession then return false end
+  if S.CurrentSession.AcceptingReserves then
+    why = "In LootReserve kann noch reserviert werden. Beende dort erst die Reservierung und öffne die Beute dann erneut."
+  end
+  if why and not quiet then Print(why) end
+  return not why
+end
+
+local function Finish(j)
+  if job == j then job = nil end
+  C_Timer.After(0.3, function() Next(); NS.Refresh() end)
+end
+
+local function GiveUp(j, why)
+  skipped[j.key] = true
+  Print(j.link .. ": " .. why)
+  Finish(j)
+end
+
+local function GiveDirect(slot, player)
+  for i = 1, MAX_RAID_MEMBERS or 40 do
+    local c = GetMasterLootCandidate(slot, i)
+    if c and LR:IsSamePlayer(c, player) then GiveMasterLoot(slot, i); return end
+  end
+end
+
+local function WatchDelivery(j)
+  C_Timer.After(GIVE_RETRY, function()
+    if job == j and looting then GiveDirect(j.slot, j.winner) end
+  end)
+  C_Timer.After(GIVE_TIMEOUT, function()
+    if job == j then
+      GiveUp(j, "ging nicht an " .. j.winner .. " (zu weit weg oder Taschen voll?). Beute erneut öffnen, dann versuche ich es ohne neuen Wurf noch einmal.")
+    end
+  end)
+end
+
+local function Remember(j)
+  db.owed[j.key] = db.owed[j.key] or {}
+  table.insert(db.owed[j.key], { winner = j.winner, link = j.link, time = time() })
+end
+
+-- Trägt die Würfe als laufenden Roll in LootReserve ein und schließt ihn dort ab.
+local function Award(j, rolls, sole)
+  Remember(j)
+  S.RequestedRoll = { Item = j.item, StartTime = time(), Players = rolls }
+  S.SaveProfile.RequestedRoll = S.RequestedRoll
+  WatchDelivery(j)
+  S:FinishRollRequest(j.item, sole)
+  if job == j and not S.Settings.RollMasterLoot then S:MasterLootItem(j.item, j.winner) end
+end
+
+local function Start(slot, info)
+  local j = { slot = slot, id = info.id, link = info.link, key = info.key, item = LR.ItemCache:Item(info.link) }
+  job = j
+  local function valid() return job == j and looting end
+  j.item:OnCache(function()
+    if not valid() then return end
+    local owed = db.owed[j.key] and db.owed[j.key][1]
+    if owed then -- schon ausgewürfelt, nur noch nicht übergeben
+      j.winner = owed.winner
+      WatchDelivery(j)
+      S:MasterLootItem(j.item, j.winner)
+      return
+    end
+    local players, reservedID = Reservers(j.id)
+    if not players then return Finish(j) end
+    local here, away = Eligible(players, slot)
+    if #here == 0 then
+      return GiveUp(j, "kein Reservierer ist da (" .. table.concat(away, ", ") .. "). Bitte von Hand vergeben.")
+    end
+    if #away > 0 then Say(("%s: nicht dabei und ohne Wurf: %s"):format(j.link, table.concat(away, ", "))) end
+    local unique, count = {}, 0
+    for _, p in ipairs(here) do
+      if not unique[p] then unique[p] = true; count = count + 1 end
+    end
+    if count == 1 then
+      j.winner = here[1]
+      return Award(j, { [j.winner] = { NOT_ROLLED } }, true)
+    end
+    Decide(here, reservedID, j.link, valid, function(winner, rolls)
+      j.winner = winner
+      if S.RequestedRoll then return GiveUp(j, "in LootReserve läuft gerade ein anderer Roll. Bitte von Hand vergeben an " .. winner .. ".") end
+      Award(j, rolls)
+    end)
+  end)
+end
+
+local busyNoted
+Next = function()
+  if not looting or job or not CanRun(true) then return end
+  local pending = S.PendingMasterLoot
+  if S.RequestedRoll or pending and pending.Timeout >= time() then
+    if S.RequestedRoll and not busyNoted then
+      busyNoted = true
+      Print("In LootReserve läuft noch ein Roll. Ich mache weiter, sobald er beendet ist.")
+    end
+    local l = looting
+    C_Timer.After(1, function() if looting == l then Next() end end)
+    return
+  end
+  for slot = 1, GetNumLootItems() do
+    local info = slots[slot]
+    if info and not skipped[info.key] and GetLootSlotLink(slot) and (db.owed[info.key] or Reservers(info.id)) then
+      return Start(slot, info)
+    end
+  end
+end
+
+local function Snapshot()
+  slots = {}
+  local threshold = GetLootThreshold()
+  for slot = 1, GetNumLootItems() do
+    local link = GetLootSlotLink(slot)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local quality = select(5, GetLootSlotInfo(slot))
+    if id and quality and quality >= threshold then
+      local guid = GetLootSourceInfo and GetLootSourceInfo(slot)
+      if not guid or Secret(guid) then guid = "?" end
+      slots[slot] = { id = id, link = link, key = guid .. ":" .. id }
+    end
+  end
+end
+
+-- ---------- Schnittstelle für das Fenster (Window.lua) ----------
+NS.Print, NS.Say, NS.GiveDirect = Print, Say, GiveDirect
+function NS.DB() return db end
+function NS.Busy() return job ~= nil end
+function NS.Looting() return looting end
+function NS.IsMaster() return LR:IsLootMethodMasterLooter() and IsMasterLooter() end
+-- Items, die von Hand vergeben werden: ohne Reserve, oder reserviert und kein Reservierer ist da
+function NS.ManualItems()
+  local list, byKey = {}, {}
+  if not looting or not NS.IsMaster() then return list end
+  for slot = 1, GetNumLootItems() do
+    local info = slots[slot]
+    if info and not db.owed[info.key] and (skipped[info.key] or not Reservers(info.id)) then
+      local e = byKey[info.key]
+      if e then
+        e.count = e.count + 1
+      else
+        e = { slot = slot, id = info.id, key = info.key, link = info.link, count = 1 }
+        byKey[info.key] = e
+        list[#list + 1] = e
+      end
+    end
+  end
+  return list
+end
+
+local events = {}
+function events.ADDON_LOADED(name)
+  if name ~= "ReserveRoller" then return end
+  ReserveRollerDB = ReserveRollerDB or {}
+  db = ReserveRollerDB
+  if db.on == nil then db.on = true end
+  db.owed = db.owed or {}
+  for key, list in pairs(db.owed) do
+    if time() - list[1].time > OWED_DAYS * 86400 then db.owed[key] = nil end
+  end
+end
+function events.LOOT_OPENED()
+  local l = {}
+  looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
+  Snapshot()
+  local wanted
+  for _, info in pairs(slots) do
+    if db.owed[info.key] or Reservers(info.id) then wanted = true end
+  end
+  if wanted and CanRun() then
+    C_Timer.After(0.3, function() if looting == l then Next() end end)
+  end
+  NS.Refresh()
+end
+function events.LOOT_SLOT_CLEARED(slot)
+  local info = slots[slot]
+  if not info then return end
+  slots[slot] = nil
+  local owed = db.owed[info.key]
+  if owed then
+    table.remove(owed, 1)
+    if #owed == 0 then db.owed[info.key] = nil end
+  end
+  if job and job.slot == slot then
+    waiting = nil
+    Finish(job)
+  end
+  NS.Cleared(info.key)
+end
+function events.LOOT_CLOSED()
+  if job and not job.winner then Print(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.") end
+  looting, job, waiting = nil, nil, nil
+  NS.Refresh()
+end
+function events.CHAT_MSG_SYSTEM(text)
+  if not OnSystemMessage(text) then NS.OnRoll(text, rollPattern) end
+end
+
+local f = CreateFrame("Frame")
+for e in pairs(events) do f:RegisterEvent(e) end
+f:SetScript("OnEvent", function(_, e, ...) events[e](...) end)
+
+-- ---------- Befehle ----------
+local function Status()
+  Print(db.on and "eingeschaltet" or "ausgeschaltet")
+  local s = S.CurrentSession
+  if not s then return Print("Auf diesem Charakter läuft keine LootReserve-Sitzung.") end
+  local n = 0
+  for _, r in pairs(s.ItemReserves) do if #r.Players > 0 then n = n + 1 end end
+  Print(n .. " reservierte Items gefunden." .. (s.AcceptingReserves and " Die Reservierung ist noch offen." or ""))
+  if not (LR:IsLootMethodMasterLooter() and IsMasterLooter()) then Print("Du bist gerade nicht Plündermeister.") end
+end
+
+local function List()
+  local s = S.CurrentSession
+  if not s then return Status() end
+  for id, r in pairs(s.ItemReserves) do
+    if #r.Players > 0 then
+      LR.ItemCache:Item(id):OnCache(function(item) print(item:GetLink() .. ": " .. table.concat(r.Players, ", ")) end)
+    end
+  end
+end
+
+SLASH_RESERVEROLLER1 = "/srloot"
+SlashCmdList.RESERVEROLLER = function(msg)
+  msg = (msg or ""):lower():gsub("%s", "")
+  if msg == "an" then
+    db.on = true; Status()
+  elseif msg == "aus" or msg == "stop" then
+    db.on, job, waiting = false, nil, nil; Status()
+  elseif msg == "liste" then
+    List()
+  else
+    Status()
+    Print("Befehle: /srloot an, /srloot aus, /srloot liste")
+  end
+end

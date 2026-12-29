@@ -4,6 +4,7 @@ Addon und Windows-Updater, die zeigen, welche Items sich im Auktionshaus (EU) zu
 Data by Umbral Market: https://umbralmarket.com/forever
 
 - `addon/FlipFinder`: das Addon. `Core.lua` rechnet, `UI.lua` zeichnet und spricht mit dem Auktionshaus. `/flip` öffnet es.
+- `addon/ReserveRoller`: eigenständiges Addon. Würfelt für Reservierer aus LootReserve, verteilt per Plündermeister und zeigt ein Fenster für nicht reservierte Beute. Befehl: `/srloot`.
 - `updater/`: lädt stündlich Preise, rechnet Prognosen (`Prices.cs`) und schreibt `Data.lua`.
 - `modell/train.py`: lernt das Prognosemodell neu an und schreibt `model.txt` nur nach bestandener Prüfung.
 - `modell/news.txt`: Meldungen aus Patchnotes und Hinweise zu Feiertagen, Format steht in der Datei.
