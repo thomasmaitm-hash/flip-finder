@@ -28,7 +28,7 @@ function NS.Post(e)
   if NS.Busy() then return NS.Print("Erst sind die reservierten Items dran, gleich noch einmal klicken.") end
   if giving then return end
   active = { key = e.key, id = e.id, link = e.link, time = time(), rolls = {} }
-  NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. (": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max))
+  NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. (": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max), "free")
   NS.Refresh()
   if NS.test then NS.TestRolls(active) end
 end
@@ -74,7 +74,7 @@ local function Give(r)
   C_Timer.After(4, function()
     if giving ~= g then return end
     giving = nil
-    NS.Say(g.link .. " ging nicht an " .. g.player .. " (zu weit weg oder Taschen voll?).")
+    NS.Say(g.link .. " ging nicht an " .. g.player .. " (zu weit weg oder Taschen voll?).", "fail")
     NS.Refresh()
   end)
   S:MasterLootItem(LR.ItemCache:Item(e.link), r.player)
@@ -110,8 +110,8 @@ function NS.Cleared(key)
   local g = giving
   if g and g.key == key then
     giving = nil
-    NS.Say(g.enchant and ("%s: kein Wurf, geht zum Entzaubern an %s"):format(g.link, g.player)
-      or ("%s geht an %s (%s, Wurf %d)"):format(g.link, g.player, SPECS[g.spec].name, g.roll))
+    NS.Say(g.enchant and ("%s: kein Wurf, geht zum Entzaubern an >> %s <<"):format(g.link, g.player)
+      or ("%s geht an >> %s << (%s, Wurf %d)"):format(g.link, g.player, SPECS[g.spec].name, g.roll), g.enchant and "enchant" or "win")
     if active and active.key == key then
       for i, r in ipairs(active.rolls) do
         if r.player == g.player then table.remove(active.rolls, i); break end

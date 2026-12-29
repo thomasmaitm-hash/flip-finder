@@ -18,8 +18,12 @@ local localRolls = false -- true, sobald /roll-Ergebnisse nicht lesbar sind
 local Next
 
 local function Print(msg) print("|cff66ccffReserve Roller:|r " .. msg) end
-local function Say(msg)
-  if NS.test then return Print("|cffffd200[Test]|r " .. msg) end -- im Test geht nichts in den Raid
+-- Farben sind im Raidchat nicht möglich, Raidsymbole schon. Jede Art von Ansage hat ihr eigenes.
+local MARK = { roll = "{rt6} ", free = "{rt2} ", win = "{rt1} ", enchant = "{rt3} ", fail = "{rt7} " }
+local ICON = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%1:0|t"
+local function Say(msg, kind)
+  msg = (MARK[kind] or "") .. msg
+  if NS.test then return Print("|cffffd200[Test]|r " .. msg:gsub("{rt(%d)}", ICON)) end -- im Test geht nichts in den Raid
   LR:SendChatMessage(msg, "RAID") -- in einer Gruppe ohne Raid nimmt LootReserve den Gruppenchat
 end
 local function Secret(v) return issecretvalue and issecretvalue(v) end
@@ -122,7 +126,7 @@ local function Missing(away)
 end
 
 local function SaySole(link, player, away)
-  Say(("%s geht an %s, einzige Reserve%s"):format(link, player, Missing(away)))
+  Say(("%s geht an >> %s <<, einzige Reserve%s"):format(link, player, Missing(away)), "win")
 end
 
 -- Liefert den Gewinner und die Würfe der entscheidenden Runde: { Spieler = { Wurf, ... } }
@@ -130,7 +134,7 @@ end
 local function Decide(entries, id, link, valid, cb, view, tie)
   view.state, view.tie, view.rolls = "roll", tie, {}
   for i, p in ipairs(entries) do view.rolls[i] = { player = p } end
-  if not tie then Say(("%s: Ich würfle für %s%s"):format(link, Numbered(entries), Missing(view.away))) end
+  if not tie then Say(("%s: Ich würfle für %s%s"):format(link, Numbered(entries), Missing(view.away)), "roll") end
   NS.Render()
   RollFor(entries, function(rolls)
     if not valid() then return end
@@ -157,10 +161,10 @@ local function Decide(entries, id, link, valid, cb, view, tie)
     for i, r in ipairs(rest) do others[i] = r.player .. " " .. RollText(r) end
     others = #others > 0 and ". Weitere: " .. table.concat(others, ", ") or ""
     if #top > 1 then
-      Say(("%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), others))
+      Say(("%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), others), "roll")
       return Decide(top, id, link, valid, cb, view, true)
     end
-    Say(("%s geht an %s mit %s%s"):format(link, top[1], RollText(seen[top[1]]), others))
+    Say(("%s geht an >> %s << mit %s%s"):format(link, top[1], RollText(seen[top[1]]), others), "win")
     cb(top[1], result)
   end, function(i, value)
     local r = view.rolls[i]
@@ -196,7 +200,7 @@ end
 local function GiveUp(j, why)
   skipped[j.key] = true
   if db.owed[j.key] then j.view.state = "fail" else DropView(j.view) end
-  Say(j.link .. ": " .. why)
+  Say(j.link .. ": " .. why, "fail")
   Finish(j)
 end
 
@@ -257,7 +261,7 @@ local function Start(slot, info)
       j.winner = owed.winner
       j.view.state, j.view.winner, j.view.roll = "give", owed.winner, owed.roll
       NS.Render()
-      Say(("%s: neuer Versuch, geht an %s (bereits gewonnen)"):format(j.link, j.winner))
+      Say(("%s: neuer Versuch, geht an >> %s << (bereits gewonnen)"):format(j.link, j.winner), "win")
       WatchDelivery(j)
       S:MasterLootItem(j.item, j.winner)
       return
@@ -457,7 +461,7 @@ function events.LOOT_SLOT_CLEARED(slot)
   NS.Cleared(info.key)
 end
 function events.LOOT_CLOSED()
-  if job and not job.winner then Say(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.") end
+  if job and not job.winner then Say(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.", "fail") end
   looting, job, waiting = nil, nil, nil
   for i = #auto, 1, -1 do
     if auto[i].state ~= "done" and auto[i].state ~= "fail" then table.remove(auto, i) end
