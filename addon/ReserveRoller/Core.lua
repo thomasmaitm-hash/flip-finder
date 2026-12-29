@@ -292,6 +292,7 @@ function events.ADDON_LOADED(name)
   for key, list in pairs(db.owed) do
     if time() - list[1].time > OWED_DAYS * 86400 then db.owed[key] = nil end
   end
+  NS.InitIcon()
 end
 function events.LOOT_OPENED()
   local l = {}
@@ -355,17 +356,28 @@ local function List()
   end
 end
 
+function NS.SetOn(on)
+  db.on = on
+  if not on then job, waiting = nil, nil end
+  NS.UpdateIcon()
+  Status()
+end
+
 SLASH_RESERVEROLLER1 = "/srloot"
 SlashCmdList.RESERVEROLLER = function(msg)
   msg = (msg or ""):lower():gsub("%s", "")
   if msg == "an" then
-    db.on = true; Status()
+    NS.SetOn(true)
   elseif msg == "aus" or msg == "stop" then
-    db.on, job, waiting = false, nil, nil; Status()
+    NS.SetOn(false)
+  elseif msg == "fenster" then
+    NS.Toggle()
+  elseif msg == "symbol" then
+    NS.ToggleIcon()
   elseif msg == "liste" then
     List()
   else
     Status()
-    Print("Befehle: /srloot an, /srloot aus, /srloot liste")
+    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot symbol")
   end
 end

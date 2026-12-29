@@ -7,6 +7,7 @@ local MAX_AGE = 600 -- Würfe nach 10 Minuten vergessen
 local active  -- { key, id, link, time, rolls = { { player, roll }, ... } }
 local giving  -- { key, player, roll }
 local frame
+local pinned  -- von Hand geöffnet, bleibt auch ohne Beute offen
 
 local function Find(key)
   for _, e in ipairs(NS.ManualItems()) do if e.key == key then return e end end
@@ -106,7 +107,7 @@ local function Build()
   title:SetText("Nicht reservierte Beute")
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", 0, 0)
-  close:SetScript("OnClick", function() frame:Hide() end)
+  close:SetScript("OnClick", function() pinned = false; frame:Hide() end)
 
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   frame.status:SetWidth(WIDTH - 20)
@@ -162,15 +163,26 @@ local function RollRow(i)
   return row
 end
 
+function NS.Toggle()
+  if frame and frame:IsShown() then
+    pinned = false
+    frame:Hide()
+  else
+    pinned = true
+    NS.Refresh()
+    frame:Show()
+  end
+end
+
 function NS.Refresh()
   if active and time() - active.time > MAX_AGE then active = nil end
   local items = NS.ManualItems()
-  if #items == 0 then
+  if #items == 0 and not pinned then
     if frame then frame:Hide() end
     return
   end
   if not frame then Build() end
-  if NS.shownFor ~= NS.Looting() then -- mit X geschlossen bleibt es bis zur nächsten Beute zu
+  if #items > 0 and NS.shownFor ~= NS.Looting() then -- mit X geschlossen bleibt es bis zur nächsten Beute zu
     NS.shownFor = NS.Looting()
     frame:Show()
   end
@@ -193,7 +205,8 @@ function NS.Refresh()
   frame.status:ClearAllPoints()
   frame.status:SetPoint("TOPLEFT", 10, -y)
   local rolls = current and active.rolls or {}
-  frame.status:SetText(not current and "Item posten, dann erscheinen hier die Würfe."
+  frame.status:SetText(#items == 0 and "Gerade ist keine unreservierte Beute offen."
+    or not current and "Item posten, dann erscheinen hier die Würfe."
     or #rolls == 0 and "Warte auf Würfe für " .. current.link
     or #rolls .. (#rolls == 1 and " Wurf für " or " Würfe für ") .. current.link)
   y = y + 20
