@@ -40,6 +40,30 @@ public static class Prices {
   // Texte aus news.txt als Lua-Zeichenkette; nichts daraus darf als Code gelten
   static string Lua(string s) { return "\"" + Regex.Replace(s, "[\\\\\"\\p{Cc}]", " ").Trim() + "\""; }
   static string Ids(string s) { return "{" + string.Join(",", s.Split(',').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, "^[0-9]{1,7}$"))) + "}"; }
+  // V-Zeilen: wann derselbe Feiertag zuletzt begann. Ergibt je Auktionshaus den Preis (mittlerer Marktwert von zwei Tagen
+  // vorher bis einen Tag nachher), den die Ware dort beim letzten Mal zum Start hatte: ";Beginn:id:preis;..."
+  static string LastStarts(string file, Dictionary<string, Dictionary<string, object>> hist, Dictionary<string, object[]> days) {
+    var lines = (File.Exists(file) ? File.ReadAllLines(file, Encoding.UTF8) : new string[0]).Select(x => x.Split('|')).ToList();
+    var epoch = new DateTime(1970, 1, 1); var res = new List<string>();
+    foreach (var house in hist) {
+      var list = new List<string>();
+      foreach (var v in lines.Where(x => x[0] == "V" && x.Length == 3)) {
+        DateTime start, last;
+        if (!DateTime.TryParseExact(v[1].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out start) || !DateTime.TryParseExact(v[2].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out last)) continue;
+        double from = (last.AddDays(-2) - epoch).TotalSeconds, to = (last.AddDays(2) - epoch).TotalSeconds;
+        foreach (var k in lines.Where(x => x[0] == "K" && x.Length == 4 && x[1].Trim() == v[1].Trim()))
+          foreach (Match m in Regex.Matches(k[3], @"(\d{1,7})=")) {
+            object raw; if (!house.Value.TryGetValue(m.Groups[1].Value, out raw)) continue;
+            var h = Arr(raw); var d = days[house.Key]; var p = new List<double>();
+            for (int i = 0; i < h.Length && i < d.Length; i++) { double t = Num(d[i]); if (t >= from && t < to && h[i] != null) { var r = Arr(h[i]); if (Num(r[1]) > 0 && Num(r[3]) > 0) p.Add(Num(r[1])); } }
+            p.Sort();
+            if (p.Count >= 2) list.Add(S((start - epoch).TotalSeconds) + ":" + m.Groups[1].Value + ":" + S(Math.Round((p[(p.Count - 1) / 2] + p[p.Count / 2]) / 2)));
+          }
+      }
+      res.Add("[\"" + house.Key + "\"]=\";" + string.Join(";", list) + ";\"");
+    }
+    return "laststart={" + string.Join(",", res) + "},\n";
+  }
   static string News(string file) {
     var news = new List<string>(); var events = new List<string>(); var plans = new List<string>();
     foreach (var line in File.Exists(file) ? File.ReadAllLines(file, Encoding.UTF8) : new string[0]) {
@@ -71,7 +95,7 @@ public static class Prices {
 
     var keys = new List<string>(); var rows = new Dictionary<string, Dictionary<long, Row>>(); var hist = new Dictionary<string, Dictionary<string, object>>();
     var other = new List<string>(); var names = new Dictionary<string, string>(); var sales = new SortedDictionary<long, string>(); // seltene Ware und Ausrüstung mit Namenszusatz, nur für die Item-Anzeige
-    var info = new Dictionary<long, Row>(); object[] days = null; double ts = 0; int total = 0;
+    var info = new Dictionary<long, Row>(); object[] days = null; var allDays = new Dictionary<string, object[]>(); double ts = 0; int total = 0;
     foreach (Dictionary<string, object> set in Arr(Get("/houses?region=eu")["sets"])) {
       if ((bool)set["empty"]) continue;
       foreach (var fac in new[] { "alliance", "horde", "neutral" }) {
@@ -103,7 +127,7 @@ public static class Prices {
         if (fac == "neutral") continue;
         other.Add("[\"" + key + "\"]=\";" + string.Join(";", thin.Select(p => p.Key.ToString(Inv) + "=" + string.Join(",", p.Value))) + ";\"");
         var h = Get("/history?region=eu&house=" + ((Dictionary<string, object>)set["houses"])[fac]);
-        hist[key] = (Dictionary<string, object>)h["items"];
+        hist[key] = (Dictionary<string, object>)h["items"]; allDays[key] = Arr(h["days"]);
         if (days == null || Arr(h["days"]).Length < days.Length) days = Arr(h["days"]);
       }
     }
@@ -116,7 +140,7 @@ public static class Prices {
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
     if (total < 5000 || recipes.Count < 1000 || ts <= 0) throw new Exception("Die Preisquelle lieferte zu wenige Daten. Die alten Preise bleiben erhalten.");
     var text = "-- Automatisch erzeugt. Data by Umbral Market: https://umbralmarket.com/forever\nFlipFinderData={ts=" + S(ts) + ",\nhouses={" + string.Join(",\n", houses)
-      + "},\nhistory={" + string.Join(",\n", history) + "},\nvariants={" + string.Join(",\n", other) + "},\nsuffix={" + string.Join(",", names.Select(x => "[\"" + x.Key + "\"]=" + Lua(x.Value))) + "},\nsales=\";" + string.Join(";", sales.Values) + ";\",\nrecipes=\"" + string.Join(";", recipes) + "\",\n" + News(newsFile) + presets + "\n";
+      + "},\nhistory={" + string.Join(",\n", history) + "},\nvariants={" + string.Join(",\n", other) + "},\nsuffix={" + string.Join(",", names.Select(x => "[\"" + x.Key + "\"]=" + Lua(x.Value))) + "},\nsales=\";" + string.Join(";", sales.Values) + ";\",\nrecipes=\"" + string.Join(";", recipes) + "\",\n" + News(newsFile) + LastStarts(newsFile, hist, allDays) + presets + "\n";
     var tmp = file + ".neu";
     File.WriteAllText(tmp, text, new UTF8Encoding(false));
     File.Replace(tmp, file, null);

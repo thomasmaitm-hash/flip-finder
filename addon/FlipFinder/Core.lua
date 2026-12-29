@@ -252,6 +252,11 @@ function FF.Variants()
 end
 function FF.Suffix(no) return D.suffix and D.suffix[no] end
 
+-- Preis, den eine Ware im eigenen Auktionshaus hatte, als derselbe Feiertag das letzte Mal begann; nil = nicht gemessen
+function FF.LastStart(start, id)
+  local s = D.laststart and D.laststart[FF.key]
+  return s and tonumber(s:match((";%d:%d:(%%d+);"):format(start, id)))
+end
 -- Kaufempfehlungen für ein Budget, beste zuerst; dazu Einsatz und erwarteter Gewinn.
 -- Nur Ware, die nach Gebühr wenigstens das 1,7-Fache des Höchstpreises bringt. An zwei vergangenen Wochen in 16 Häusern
 -- blieb das überall im Plus, auch beim Einkauf zum vollen Höchstpreis; mit 1,15 wie bei den Flips war es ein Verlust.
@@ -271,8 +276,10 @@ function FF.Tips(money, skip)
       table.sort(v)
       if #v >= 10 then
         local base = math.min(v[math.ceil(#v / 2)], x.mkt)
-        local target = math.floor(base * e[2] * 0.8)
-        c = { why = "Feiertag", target = target, max = math.floor(FF.Net(target) / 1.5), sell = date("!am %d.%m.", e[4]), body = e[1] .. " beginnt am " .. date("!%d.%m.", e[4]) .. " Beim letzten Mal war es zum Start viel teurer. Das ist erst einmal gemessen." }
+        local target, own = math.floor(base * e[2] * 0.8), FF.LastStart(e[4], id)
+        -- im eigenen Haus gemessen: genau dieser Preis, wenn er zum heutigen Preisniveau noch passt
+        if own then target = math.floor(math.min(own, base * e[2])) end
+        c = { why = "Feiertag", target = target, max = math.floor(FF.Net(target) / (own and 1.15 or 1.5)), sell = date("!am %d.%m.", e[4]), body = e[1] .. " beginnt am " .. date("!%d.%m.", e[4]) .. (own and " Zum letzten Start kostete es bei dir etwa " .. FF.Money(own) .. ". Erst einmal gemessen." or " Beim letzten Mal war es zum Start viel teurer. Das ist erst einmal gemessen.") }
       end
     end
     if not c and x.dir >= 3 and x.sold >= 20 then

@@ -2,6 +2,7 @@
 # N|von|bis|Text|Item-IDs      Meldung (Patchnotes, Ankündigung), sichtbar von bis einschließlich
 # E|Namen im Spielkalender (deutsch,englisch)|Text|Item-IDs      Hinweis zu einem Feiertag
 # K|Beginn|Name|Item-ID=Faktor,...   Einkauf vor einem Feiertag für den Reiter „Empfehlung“; Faktor = Preis zum Start geteilt durch den normalen Preis. Muss zu feiertage.txt passen.
+# V|Beginn|letzter Beginn   Wann derselbe Feiertag davor begann; daraus rechnet der Updater den Startpreis im eigenen Auktionshaus. Zu jeder K-Zeile eine.
 E|Winterhauch,Winter Veil|Eier und Schneebälle waren 2026 in den Tagen vor dem Start teuer und brachen gleich danach ein. Vorher verkaufen, danach nicht einlagern.|6889,17202,17194
 E|Dunkelmond,Darkmoon|Beim Jahrmarkt im Dezember 2026 waren diese Waren zum Start etwa 35 bis 100 % teurer, eine Woche später meist wieder normal. Vor dem Start einkaufen, zum Start verkaufen. Bisher nur einmal gemessen.|11407,5134,12644,3240,9313,19933,11404
 N|2026-12-11|2026-12-31|Viele Tränke, Elixiere und Fläschchen brauchen weniger Zutaten. Elixiere mit 30 Minuten halten jetzt 1 Stunde, davon wird also weniger verbraucht.|13510,13511,13512,13513,13454,13452,13444,13442
@@ -10,6 +11,10 @@ N|2026-12-17|2027-01-10|Gegner lassen doppelt so oft Manatränke fallen. Der Erh
 N|2026-12-27|2027-02-06|Der Hardcore-Modus startet in der Nacht zum 5. Februar. Wie er die Preise bewegt, ist offen.|
 N|2026-12-29|2027-01-04|Dunkelmond-Jahrmarkt ab 4. Januar: Diese Waren waren beim letzten Mal zum Start teurer. Jetzt einkaufen, zum Start verkaufen. Erst einmal gemessen.|12644,11404,19933,11407,5117,5134
 K|2027-01-04|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
+V|2027-01-04|2026-12-07
+V|2027-02-08|2027-01-04
+V|2027-03-08|2027-02-08
+V|2027-04-05|2027-03-08
 K|2027-02-08|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
 K|2027-03-08|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
 K|2027-04-05|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
