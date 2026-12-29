@@ -8,6 +8,7 @@ N|2026-12-11|2026-12-31|Viele Tränke, Elixiere und Fläschchen brauchen weniger
 N|2026-12-17|2027-01-10|Kräuter: doppelte Ernte pro Pflanze. Die Preise fielen in neun Tagen um 53 bis 75 %. Keinen Vorrat anlegen.|8846,13464,13463,13465,13466,13467,13468,8838,8839,8836,8845,2447
 N|2026-12-17|2027-01-10|Gegner lassen doppelt so oft Manatränke fallen. Der Erhebliche Manatrank wurde in neun Tagen etwa 53 % billiger.|13444,13443
 N|2026-12-27|2027-02-06|Der Hardcore-Modus startet in der Nacht zum 5. Februar. Wie er die Preise bewegt, ist offen.|
+N|2026-12-29|2027-01-04|Dunkelmond-Jahrmarkt ab 4. Januar: Diese Waren waren beim letzten Mal zum Start teurer. Jetzt einkaufen, zum Start verkaufen. Erst einmal gemessen.|12644,11404,19933,11407,5117,5134
 K|2027-01-04|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
 K|2027-02-08|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
 K|2027-03-08|Dunkelmond-Jahrmarkt|11407=4.2,5134=3.3,19933=2.1,12644=1.9,11404=1.6,5117=1.6
