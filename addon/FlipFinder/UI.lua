@@ -109,7 +109,25 @@ local function nameOf(d)
     if not base then return "lädt …" end
     return full and full ~= base and full or base .. (FF.Suffix(d.no) and " (" .. FF.Suffix(d.no) .. ")" or "")
   end
+  local k = d.itemKey
+  if k and (k.itemSuffix or 0) ~= 0 and not d.link and atAH then
+    local base, info = itemName(d.id), AH.GetItemKeyInfo(k)
+    local full = info and info.itemName or d.name
+    if full and full ~= base then return full end
+    if base then return base .. (FF.Suffix(tostring(k.itemSuffix)) and " (" .. FF.Suffix(tostring(k.itemSuffix)) .. ")" or "") end
+  end
   return d.name or itemName(d.id) or "lädt …"
+end
+-- Tooltip genau dieses Items: „des Gorillas“ steckt nur im Link oder im Schlüssel des Auktionshauses, nicht in der Nummer
+function FF.RowTip(d)
+  local k = d.itemKey
+  if d.link then GameTooltip:SetHyperlink(d.link) return end
+  if k and (k.itemSuffix or 0) ~= 0 then
+    local link = AH.GetItemKeySampleLink and AH.GetItemKeySampleLink(k)
+    if type(link) == "string" and link ~= "" then GameTooltip:SetHyperlink(link) return end
+    if GameTooltip.SetItemKey then GameTooltip:SetItemKey(k.itemID, k.itemLevel or 0, k.itemSuffix, AH.GetItemKeyRequiredLevel and AH.GetItemKeyRequiredLevel(k) or 0) return end
+  end
+  GameTooltip:SetItemByID(d.id)
 end
 
 local rows = {}
@@ -123,7 +141,7 @@ for i = 1, 11 do
   r.name = text(r, 14, WHITE); r.sub = text(r, 12, GREY)
   columns(r, 14)
   r:SetScript("OnClick", function() if r.d and not r.d.head then FF.showOffers = atAH; FF.offersAt = 0; FF.Select(r.d, i + offset) end end)
-  r:SetScript("OnEnter", function() if r.d and r.d.id then GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); if r.d.link then GameTooltip:SetHyperlink(r.d.link) else GameTooltip:SetItemByID(r.d.id) end GameTooltip:Show() end end)
+  r:SetScript("OnEnter", function() if r.d and r.d.id then GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); FF.RowTip(r.d); GameTooltip:Show() end end)
   r:SetScript("OnLeave", function() GameTooltip:Hide() end)
   rows[i] = r
 end
@@ -1174,7 +1192,7 @@ function build.sell(match)
           else
             local v, known = FF.Variant(c.itemID, c.hyperlink, c.hyperlink:match("%[(.-)%]"))
             local x = known and v or FF.items[c.itemID] or v
-            d = { key = "s" .. c.hyperlink, id = c.itemID, n = c.stackCount, name = c.hyperlink:match("%[(.-)%]"), loc = loc, itemKey = atAH and AH.GetItemKeyFromItem(loc) or nil, x = x }
+            d = { key = "s" .. c.hyperlink, link = c.hyperlink, id = c.itemID, n = c.stackCount, name = c.hyperlink:match("%[(.-)%]"), loc = loc, itemKey = atAH and AH.GetItemKeyFromItem(loc) or nil, x = x }
             seen[c.hyperlink] = d; bags[#bags + 1] = d
           end
         end
@@ -1817,14 +1835,16 @@ function E.OWNED_AUCTIONS_UPDATED()
     if o and o.status == Enum.AuctionStatus.Active and o.buyoutAmount then
       local id, name = o.itemKey.itemID, o.itemLink and o.itemLink:match("%[(.-)%]") or itemName(o.itemKey.itemID)
       if name then db.names[name] = id end
-      owned[#owned + 1] = { key = "o" .. o.auctionID, auction = o.auctionID, id = id, name = name, n = o.quantity, price = o.buyoutAmount, plain = (o.itemKey.itemSuffix or 0) == 0, itemKey = o.itemKey }
+      owned[#owned + 1] = { key = "o" .. o.auctionID, auction = o.auctionID, id = id, name = name, n = o.quantity, price = o.buyoutAmount, plain = (o.itemKey.itemSuffix or 0) == 0, itemKey = o.itemKey, link = o.itemLink }
     end
   end
   if (tab == "sell" or tab == "tour") and not stage then refresh() end
 end
 function E.AUCTION_CANCELED() FF.QueryOwned() end
 function E.COMMODITY_SEARCH_RESULTS_UPDATED(id) if sel and id == sel.id and sel.itemKey and not stage then readResults(true) end end
-function E.ITEM_KEY_ITEM_INFO_RECEIVED() if FF.find and not FF.find.wait and tab == "buy" and not stage then FF.find.wait = true; C_Timer.After(0.3, function() if FF.find then FF.find.wait = nil; if tab == "buy" and not stage then refresh() end end end) end end
+function E.ITEM_KEY_ITEM_INFO_RECEIVED()
+  if FF.greens and (tab == "flips" or tab == "vendor") and not FF.nameWait then FF.nameWait = true; C_Timer.After(0.5, function() FF.nameWait = nil; render() end) end
+  if FF.find and not FF.find.wait and tab == "buy" and not stage then FF.find.wait = true; C_Timer.After(0.3, function() if FF.find then FF.find.wait = nil; if tab == "buy" and not stage then refresh() end end end) end end
 function E.ITEM_SEARCH_RESULTS_UPDATED(key) if sel and key.itemID == sel.id and (not sel.found or (key.itemSuffix or 0) == (sel.itemKey.itemSuffix or 0) and (key.itemLevel or 0) == (sel.itemKey.itemLevel or 0)) and sel.itemKey and not stage then sel.itemKey = key; readResults(false) end end
 function E.COMMODITY_PRICE_UPDATED(_, total)
   if not stage or not stage.quote or stage.sent then return end
