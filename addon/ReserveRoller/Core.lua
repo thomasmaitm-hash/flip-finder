@@ -411,6 +411,7 @@ function NS.AutoItems()
   return list
 end
 function NS.DB() return db end
+function NS.SlotKey(slot) return slots[slot] and slots[slot].key end
 function NS.Busy() return job ~= nil end
 function NS.Looting() return NS.test or looting end
 function NS.IsMaster() return LR:IsLootMethodMasterLooter() and IsMasterLooter() end
@@ -499,7 +500,7 @@ function events.LOOT_OPENED()
 end
 function events.LOOT_SLOT_CLEARED(slot)
   local info = slots[slot]
-  if not info then return end
+  if not info then return NS.Refresh() end
   slots[slot] = nil
   local winner
   local owed = db.owed[info.key]

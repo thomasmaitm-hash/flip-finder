@@ -29,7 +29,8 @@ local function Build()
     local a, _, b, x, y = f:GetPoint()
     NS.DB().window = { a, b, x, y }
   end)
-  frame:SetScript("OnHide", function() auto = nil; NS.EndTest() end)
+  frame:SetScript("OnShow", function() NS.UpdateCover() end)
+  frame:SetScript("OnHide", function() auto = nil; NS.EndTest(); NS.UpdateCover() end)
   if UISpecialFrames then table.insert(UISpecialFrames, "ReserveRollerFrame") end -- Esc schließt
 
   K.Fill(frame, 18, "window")
@@ -135,8 +136,9 @@ function NS.Toggle(name)
   NS.Open(name)
 end
 
--- Nach jeder Änderung an der Beute
-function NS.Refresh()
+function NS.WindowShown() return frame and frame:IsShown() end
+
+local function Refresh()
   NS.ExpireRound()
   local n = #NS.ManualItems() + #NS.AutoItems()
   if n > 0 and NS.Looting() and shownFor ~= NS.Looting() then -- von Hand geschlossen bleibt es bis zur nächsten Beute zu
@@ -148,5 +150,12 @@ function NS.Refresh()
     auto = nil
     if current == "loot" then return frame:Hide() end
   end
+  NS.UpdateCover()
   NS.Render()
+end
+
+-- Nach jeder Änderung an der Beute
+function NS.Refresh()
+  Refresh()
+  if NS.UpdateCover() then NS.Render() end
 end

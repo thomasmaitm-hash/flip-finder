@@ -107,6 +107,16 @@ local function EnchantRow(parent)
   return f
 end
 
+-- Gold und Items unter der Plünderschwelle, solange das Beutefenster von Blizzard ausgeblendet ist
+local function SmallRow(parent)
+  local f = K.Card(parent, W, 48)
+  f.head, f.sub = K.Lines(f, 14, 128)
+  f.head:SetText("Kleine Beute")
+  f.button = K.Button(f, "Aufnehmen", nil, 26, "plain", function() NS.TakeSmallLoot() end)
+  f.button:SetPoint("RIGHT", -10, 0)
+  return f
+end
+
 NS.pages.loot = {
   build = function(page)
     page.scroll = K.Scroll(page, W)
@@ -122,6 +132,7 @@ NS.pages.loot = {
     page.rolls = K.Pool(function() return RollRow(child) end)
 
     page.enchant = EnchantRow(child)
+    page.small = SmallRow(child)
 
     local e = CreateFrame("Frame", nil, page)
     e:SetSize(W, 260)
@@ -287,6 +298,14 @@ NS.pages.loot = {
         end
         y = y + 4
       end
+    end
+    local small = NS.SmallLoot()
+    page.small:SetShown(#small > 0)
+    if #small > 0 then
+      page.small:ClearAllPoints()
+      page.small:SetPoint("TOPLEFT", 0, -y)
+      page.small.sub:SetText(#small == 1 and "1 Teil, Kleines oder Gold" or ("%d Teile, Kleines oder Gold"):format(#small))
+      y = y + 48 + 8
     end
     page.items:Trim(nItem)
     page.specs:Trim(nSpec)

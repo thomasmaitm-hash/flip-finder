@@ -1,3 +1,13 @@
+# 2.6.0 (Beta)
+
+**English**
+- The Blizzard loot window is hidden while Reserve Roller shows the loot. Close Reserve Roller to get it back, or turn this off under "Mehr"
+- Gold and items below the loot threshold get their own row with a button to pick them up
+
+**Deutsch**
+- Das Beutefenster von Blizzard ist ausgeblendet, solange Reserve Roller die Beute zeigt. Schließt du Reserve Roller, ist es wieder da. Abschaltbar unter „Mehr“
+- Gold und Items unter der Plünderschwelle haben eine eigene Zeile mit einem Knopf zum Aufnehmen
+
 # 2.5.1 (Beta)
 
 **English**

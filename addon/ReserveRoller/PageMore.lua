@@ -4,7 +4,7 @@ local K = NS.K
 local W = NS.PAGE_W
 
 local function Entry(page, y, head, sub, right)
-  local f = K.Card(page, W, 58)
+  local f = K.Card(page, W, 54)
   f:SetPoint("TOPLEFT", 0, -y)
   local a, b = K.Lines(f, 14, right)
   a:SetText(head)
@@ -35,24 +35,28 @@ NS.pages.more = {
     page.auto = K.Switch(a, function() NS.SetOn(not NS.DB().on) end)
     page.auto:SetPoint("RIGHT", -12, 0)
     page.auto.caption = "Automatikschalter"
-    local i = Entry(m, 70, "Symbol an der Minimap", "Zurückholen mit /srloot symbol", 66)
+    local h = Entry(m, 64, "Blizzard-Beutefenster ausblenden", "Solange dieses Fenster offen ist", 66)
+    page.cover = K.Switch(h, function() NS.SetHideLoot(not NS.HideLoot()) end)
+    page.cover:SetPoint("RIGHT", -12, 0)
+    page.cover.caption = "Beutefensterschalter"
+    local i = Entry(m, 124, "Symbol an der Minimap", "Zurückholen mit /srloot symbol", 66)
     page.icon = K.Switch(i, function() NS.ToggleIcon(); NS.Render() end)
     page.icon:SetPoint("RIGHT", -12, 0)
     page.icon.caption = "Symbolschalter"
-    local t = Entry(m, 136, "Testlauf", "Beute durchspielen, nur für dich", 116)
+    local t = Entry(m, 184, "Testlauf", "Beute durchspielen, nur für dich", 116)
     page.test = K.Button(t, "", nil, 32, "accent", function() NS.ToggleTest(); NS.Render() end)
     page.test:SetPoint("RIGHT", -12, 0)
-    local r = Entry(m, 202, "Reserven", "Liste im Chat, nur für dich", 116)
+    local r = Entry(m, 244, "Reserven", "Liste im Chat, nur für dich", 116)
     K.Button(r, "Anzeigen", nil, 32, "plain", function() NS.ShowReserves() end):SetPoint("RIGHT", -12, 0)
-    local d = Entry(m, 268, "Entzauberer", "", 116)
+    local d = Entry(m, 304, "Entzauberer", "", 116)
     page.enchanter = d.sub
     K.Button(d, "Wählen", nil, 32, "plain", function() NS.Open("enchant") end):SetPoint("RIGHT", -12, 0)
-    local z = Entry(m, 334, "Würfelzeit", "Zeit zum Würfeln nach dem Posten", 136)
+    local z = Entry(m, 364, "Würfelzeit", "Nach dem Posten", 136)
     K.Button(z, "+", 28, 28, "plain", function() NS.SetRollTime(NS.RollTime() + 5) end):SetPoint("RIGHT", -12, 0)
     page.time = K.Text(z, 13, "text", true)
     page.time:SetPoint("CENTER", z, "RIGHT", -68, 0)
     K.Button(z, "−", 28, 28, "plain", function() NS.SetRollTime(NS.RollTime() - 5) end):SetPoint("RIGHT", -96, 0)
-    local e = Entry(m, 400, "Bonusliste", "Weitergeben", 186)
+    local e = Entry(m, 424, "Bonusliste", "Weitergeben", 186)
     local import = K.Button(e, "Import", nil, 32, "plain", function() ShowBox(page, false) end)
     import:SetPoint("RIGHT", -12, 0)
     K.Button(e, "Export", nil, 32, "plain", function() ShowBox(page, true) end):SetPoint("RIGHT", import, "LEFT", -6, 0)
@@ -94,6 +98,7 @@ NS.pages.more = {
   open = function(page) page.back() end,
   render = function(page)
     page.auto:Set(NS.DB().on)
+    page.cover:Set(NS.HideLoot())
     local sec = NS.RollTime()
     page.time:SetText(sec > 0 and sec .. " s" or "Aus")
     page.icon:Set(NS.IconShown())
