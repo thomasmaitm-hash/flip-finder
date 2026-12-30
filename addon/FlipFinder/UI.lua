@@ -391,7 +391,7 @@ body = function()
     capR:SetText(tall and "heute, dann 3 Tage Prognose" or ("%+.0f %%"):format(ch):gsub("%-", "−"))
   end
   yPos = -86 - height - 26
-  FF.need:SetText(""); FF.step = (tab == "flips" or tab == "sell") and 25 or 30
+  FF.need:SetText(""); FF.step = tab == "sell" and (FF.tour or db.keep[d.id]) and 22 or (tab == "flips" or tab == "sell") and 25 or 30
   D_[tab](d, x)
   FF.step = nil
 end
@@ -531,6 +531,12 @@ function D_.buy(d, x)
     sel, live = nil, nil; refresh(true)
   end) end
 end
+-- Anzahlung für die ganze Menge, das Spiel rechnet sie aus. Sie kommt zurück, sobald die Ware verkauft ist.
+function FF.Deposit(d, n)
+  if not atAH or not live or not d.loc or not d.loc:IsValid() then return end
+  if live.commodity then return AH.CalculateCommodityDeposit and AH.CalculateCommodityDeposit(d.id, db.dur, n) end
+  return AH.CalculateItemDeposit and AH.CalculateItemDeposit(d.loc, db.dur, n)
+end
 function D_.sell(d, x)
   if d.auction then
     local low = FF.low[d.id]
@@ -547,9 +553,11 @@ function D_.sell(d, x)
   local n, t = math.min(qty(), d.n), { { "Billigstes Angebot", o and M(o[1]) or live and "keins" or x and x.minp and M(x.minp) or "–" } }
   if paid then
     t[2] = { "Du hast bezahlt", M(paid) }
-    if price then local g = FF.Net(price) - paid; t[3] = { "Gewinn pro Stück", M(g), g < 0 and RED or WHITE }; t[4] = { "Gewinn für " .. n .. " Stück", M(g * n), g < 0 and RED or GOLD } end
+    if price then local g = FF.Net(price) - paid; t[3] = { n > 1 and "Reingewinn" or "Gewinn nach Gebühr", M(g) .. (n > 1 and " (" .. n .. "x: " .. M(g * n) .. ")" or ""), g < 0 and RED or GOLD } end
   else t[2] = { "Üblicher Preis", x and M(x.target) or "–" }; if price then t[3] = { "Du bekommst für " .. n .. " Stück", M(FF.Net(price) * n), GOLD } end end
   if price then table.insert(t, 3, FF.FeeLine(price, nil, n)) end
+  local dep = FF.Deposit(d, n)
+  if dep then table.insert(t, price and 4 or 3, { "Anzahlung (" .. DURATION[db.dur] .. ")", M(dep), dep > GetMoney() and RED or WHITE }) end
   setLines(t)
   if x and o and o[1] < x.target * 0.7 and x.dir ~= 1 and x.dir ~= 2 then setBox("Preis ist gerade niedrig", "Üblich sind " .. M(x.target) .. ". Warten kann sich lohnen.") else noteBox(d, x, true) end
   if not atAH or not live then openAH() else
