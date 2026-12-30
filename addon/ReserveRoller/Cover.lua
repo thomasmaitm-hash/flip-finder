@@ -2,6 +2,8 @@
 -- Es wird nur winzig und durchsichtig. Ein echtes Hide() würde die Beute schließen.
 local _, NS = ...
 local TINY = 0.01
+local TAKE_WAIT, TAKE_LIMIT = 0.3, 2 -- Sekunden bis zum Aufnehmen, und wie lange es dauern darf
+local tried, stuck -- Beute, bei der die kleinen Items schon aufgenommen wurden oder liegen blieben
 local covered -- { frame, scale, alpha }, solange ausgeblendet
 
 -- Manche Versionen überschreiben SetScale für den Bearbeitungsmodus, SetScaleBase ist dann das Original
@@ -31,17 +33,28 @@ local function Rest()
   return rest
 end
 
--- Kleine Beute, die nur im ausgeblendeten Fenster liegt
-function NS.SmallLoot() return covered and Rest() or {} end
-
-function NS.TakeSmallLoot()
-  local rest = NS.SmallLoot()
-  for i = #rest, 1, -1 do LootSlot(rest[i]) end
+-- Nimmt die kleine Beute auf, einmal pro Leiche. Bleibt etwas liegen (Taschen voll), kommt das Blizzard-Fenster zurück.
+local function TakeSmall()
+  local loot = NS.Looting()
+  if tried == loot or #Rest() == 0 then return end
+  tried = loot
+  C_Timer.After(TAKE_WAIT, function()
+    local rest = covered and NS.Looting() == loot and Rest() or {}
+    for i = #rest, 1, -1 do LootSlot(rest[i]) end
+  end)
+  C_Timer.After(TAKE_WAIT + TAKE_LIMIT, function()
+    if NS.Looting() == loot and #(Rest() or {}) > 0 then
+      stuck = loot
+      NS.Refresh()
+    end
+  end)
 end
 
 -- Liefert true, wenn sich etwas geändert hat
 function NS.UpdateCover()
-  local want = NS.HideLoot() and LootFrame and not NS.test and NS.Looting() and NS.IsMaster() and NS.WindowShown() and Rest() ~= nil
+  local want = NS.HideLoot() and LootFrame and not NS.test and NS.Looting() and NS.IsMaster() and NS.WindowShown()
+    and stuck ~= NS.Looting() and Rest() ~= nil
+  if want then TakeSmall() end
   if want and not covered then
     covered = { frame = LootFrame, scale = LootFrame:GetScale(), alpha = LootFrame:GetAlpha() }
     LootFrame:SetAlpha(0)
