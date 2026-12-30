@@ -150,12 +150,11 @@ local function Refresh()
     auto = nil
     if current == "loot" then return frame:Hide() end
   end
-  NS.UpdateCover()
   NS.Render()
 end
 
 -- Nach jeder Änderung an der Beute
 function NS.Refresh()
   Refresh()
-  if NS.UpdateCover() then NS.Render() end
+  NS.UpdateCover()
 end

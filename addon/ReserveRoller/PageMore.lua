@@ -35,7 +35,7 @@ NS.pages.more = {
     page.auto = K.Switch(a, function() NS.SetOn(not NS.DB().on) end)
     page.auto:SetPoint("RIGHT", -12, 0)
     page.auto.caption = "Automatikschalter"
-    local h = Entry(m, 64, "Blizzard-Beutefenster ausblenden", "Solange dieses Fenster offen ist", 66)
+    local h = Entry(m, 64, "Blizzard-Beutefenster ausblenden", "Kommt zurück bei kleiner Beute", 66)
     page.cover = K.Switch(h, function() NS.SetHideLoot(not NS.HideLoot()) end)
     page.cover:SetPoint("RIGHT", -12, 0)
     page.cover.caption = "Beutefensterschalter"
