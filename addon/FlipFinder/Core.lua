@@ -43,8 +43,8 @@ FF.DIR = {
 -- ---------- Preise laden ----------
 local function readHouse(key)
   local h = {}
-  for id, minp, mkt, target, sold, dir, lo, hi, qty in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+):?(%d*)") do
-    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi), qty = tonumber(qty) }
+  for id, minp, mkt, target, sold, dir, lo, hi, qty, low in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+):?(%d*):?(%d*)") do
+    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi), qty = tonumber(qty), usual = low ~= "" and low ~= "0" and math.floor(tonumber(low) * 1.1) or nil }
   end
   -- der eigene Scan aus dem Spiel ist frischer als die mitgelieferten Preise
   local s = FF.db and FF.db.scans[key]
@@ -57,6 +57,7 @@ local function readHouse(key)
   return h
 end
 function FF.Load(key)
+  FF.stock = nil
   FF.key, FF.items, FF.neutral, FF.history, FF.low = key, readHouse(key), readHouse(key:sub(1, 1) .. "-neutral"), {}, {}
   for id, v in (D.history[key] or ""):gmatch("(%d+):([%d,/]+)") do FF.history[tonumber(id)] = v end
   local s = FF.db and FF.db.scans[key]
@@ -72,6 +73,14 @@ function FF.Load(key)
   end
   return FF.items, FF.recipes
 end
+-- Preise aus dem laufenden Scan übernehmen, ohne alles neu einzulesen
+function FF.Merge(items, prices, now)
+  for id, x in pairs(items) do
+    local p = prices[id]
+    if p then x.base = x.base or x.mkt; x.minp = p; x.mkt = math.max(x.base, p) end
+    if x.wall and now - (x.wallAt or 0) > 900 then x.wall = nil end
+  end
+end
 function FF.Stand()
   local s = FF.db.scans[FF.key]
   return math.max(D.ts, s and s.ts or 0)
@@ -86,19 +95,35 @@ function FF.History(id)
 end
 
 -- ---------- Flips ----------
+-- Wofür man die Ware wirklich los wird. Der Marktwert ist ein Durchschnitt, verkauft wird aber zuerst das billigste
+-- Angebot. x.usual = sonst übliches billigstes Angebot: Mitte der Tagestiefs aus 7 Tagen plus 10 %, denn das Tagestief
+-- liegt etwa so weit unter dem, was man tagsüber antrifft. An drei Preisständen Ende Dezember 2026 geprüft (vier Häuser):
+-- der Marktwert wurde in 1-3 Tagen bei 50 % der Flips erreicht, dieser Preis bei 63 %, in PvE Allianz bei 70 %.
+-- x.wall = Grenze durch billigere Ware, siehe FF.Wall
+function FF.SellAt(x)
+  local p = x.usual and math.min(x.target, x.usual) or math.min(x.target, x.minp or x.target)
+  return x.wall and math.min(p, x.wall) or p
+end
+-- Liegt nach dem eigenen Einkauf noch mehr als ein halber Tagesverkauf billiger im Auktionshaus, muss man sich davor einreihen
+function FF.Wall(offers, sold)
+  local free = math.max(1, math.floor(sold / 10)) + sold / 2
+  local n = 0
+  for _, o in ipairs(offers) do n = n + o[2]; if n > free then return math.max(1, o[1] - 1) end end
+end
 -- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
 function FF.Flip(id, way, minp, own)
   local from, to = way == 2 and FF.neutral or FF.items, way == 3 and FF.neutral or FF.items
   local b, x = own or from[id], own or to[id]
   if not b or not x or x.sold < 1 then return nil end
   -- in einem fremden Haus höchstens das dort günstigste Angebot ansetzen
-  local target = from == to and x.target or math.min(x.target, x.minp)
+  local target = own and x.target or from == to and FF.SellAt(x) or math.min(x.target, x.minp)
   local income = FF.Net(target, way == 3 and 0.15 or FF.CUT)
   minp = minp or b.minp
   if not minp then return nil end
   local profit, why = income - minp, nil
   -- über 300 % Gewinn steckt meist ein einzelner Fantasiepreis dahinter; im Test waren solche Flips ausgeschlossen
   if profit > minp * 3 then why = "Der Gewinn ist unglaubwürdig hoch. Meist steckt ein einzelnes Fantasie-Angebot dahinter."
+  elseif not own and from == to and x.qty and x.qty > x.sold * 10 then why = "Es liegt mehr Ware im Auktionshaus, als in 10 Tagen verkauft wird."
   elseif x.dir == 0 and x.mkt < target * 0.7 then why = "Wird selten verkauft, und der Marktwert liegt weit unter dem üblichen Preis." end
   return { buy = minp, max = math.floor(income / 1.15), target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why }
 end
@@ -230,6 +255,59 @@ function FF.Variant(id, link, name)
 end
 -- Alle Varianten mit Namenszusatz im eigenen Haus: { id, no, link, x = Werte wie in FF.items, each = Verkäufe pro Tag und Variante }
 local variants = {}
+-- ---------- Händler ----------
+-- Was der Händler für ein Stück zahlt, kennt nur das Spiel. Es wird einmal je Spielversion abgefragt und gemerkt.
+-- db.merchant = was Händler selbst verlangen, gelernt beim Öffnen eines Händlers
+function FF.VendorStock()
+  local stock = FF.stock
+  if stock then return stock end
+  stock = {}; FF.stock = stock
+  for id, x in pairs(FF.items) do if x.minp > 0 then stock[#stock + 1] = { id = id, x = x } end end
+  for id, list in (D.variants and D.variants[FF.key] or ""):gmatch(";(%d+)=([%d:,]+)") do
+    for no, minp, mkt, med, qty in list:gmatch("(%d+):(%d+):(%d+):(%d+):?(%d*)") do
+      local v = { id = tonumber(id), x = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(med), sold = 0, dir = 0, lo = 0, hi = 0, rare = true, qty = tonumber(qty) } }
+      if no ~= "0" then v.no, v.link = no, variantLink(id, no) end
+      if no ~= "0" or not FF.items[v.id] then stock[#stock + 1] = v end
+    end
+  end
+  return stock
+end
+-- Lädt die fehlenden Händlerpreise in kleinen Schritten; each() nach jedem Schritt, FF.vendorLeft = wie viele noch fehlen
+function FF.VendorLoad(each)
+  if FF.vendorLeft then return end
+  local db, build = FF.db, GetBuildInfo and select(2, GetBuildInfo()) or ""
+  if db.vendorBuild ~= build then db.vendor, db.vendorBuild = {}, build end
+  local seen, todo = {}, {}
+  for _, v in ipairs(FF.VendorStock()) do if not db.vendor[v.id] and not seen[v.id] then seen[v.id] = true; todo[#todo + 1] = v.id end end
+  if #todo == 0 then return end
+  local round, again, i = 1, {}, 0
+  FF.vendorLeft = #todo
+  local function step()
+    for _ = 1, 40 do
+      i = i + 1
+      local id = todo[i]
+      if not id then break end
+      local price = select(11, C_Item.GetItemInfo(id))
+      if price then db.vendor[id] = price; FF.vendorLeft = FF.vendorLeft - 1 else again[#again + 1] = id end
+    end
+    if i >= #todo then
+      -- was das Spiel erst beim Server nachfragen musste, kommt in der nächsten Runde dran
+      if #again == 0 or round >= 6 then FF.vendorLeft = nil; each(true) return end
+      todo, again, i, round = again, {}, 0, round + 1
+      C_Timer.After(1, step)
+    else C_Timer.After(0.1, step) end
+    each(false)
+  end
+  step()
+end
+-- Verkaufsschnitt aller Varianten zusammen: Verkäufe pro Tag und Preis
+function FF.Sales(id)
+  if not FF.salesOf then
+    FF.salesOf = {}
+    for i, sold, avg in (D.sales or ""):gmatch("(%d+):([%d%.]+):(%d+)") do FF.salesOf[tonumber(i)] = { tonumber(sold), tonumber(avg) } end
+  end
+  return FF.salesOf[id]
+end
 function FF.Variants()
   if variants.key == FF.key then return variants end
   variants = { key = FF.key }
@@ -258,9 +336,9 @@ function FF.LastStart(start, id)
   return s and tonumber(s:match((";%d:%d:(%%d+);"):format(start, id)))
 end
 -- Kaufempfehlungen für ein Budget, beste zuerst; dazu Einsatz und erwarteter Gewinn.
--- Nur Ware, die nach Gebühr wenigstens das 1,7-Fache des Höchstpreises bringt. An zwei vergangenen Wochen in 16 Häusern
--- blieb das überall im Plus, auch beim Einkauf zum vollen Höchstpreis; mit 1,15 wie bei den Flips war es ein Verlust.
-local FACTOR = 1.7
+-- Höchstpreis = Verkaufspreis nach Gebühr geteilt durch FACTOR. Früher 1,7, weil mit dem Marktwert gerechnet wurde, den man
+-- selten bekam. FF.SellAt ist schon vorsichtig; über 36 Tage machten 1,15 bis 1,7 beim Verlustanteil nur 5 Punkte Unterschied.
+local FACTOR = 1.15
 function FF.Fest()
   local fest, now = {}, GetServerTime()
   for _, p in ipairs(D.plans or {}) do
@@ -275,19 +353,26 @@ function FF.Tips(money, skip)
     local c, e = nil, fest[id]
     if e and x.sold >= 1 then
       -- normaler Preis = mittlerer Tagespreis; vom gemessenen Anstieg zählen nur vier Fünftel, weil es erst eine Messung gibt
-      local v = {}
-      for _, p in ipairs((FF.History(id))) do if p > 0 then v[#v + 1] = p end end
+      local v, hist = {}, (FF.History(id))
+      for _, p in ipairs(hist) do if p > 0 then v[#v + 1] = p end end
       table.sort(v)
       if #v >= 10 then
         local base = math.min(v[math.ceil(#v / 2)], x.mkt)
+        -- gemessen ist der Marktwert, verkauft wird zum billigsten Angebot: um diesen Abstand kleiner rechnen
+        local w, k = {}, 1
+        for i = math.max(1, #hist - 6), #hist do if hist[i] > 0 then w[#w + 1] = hist[i] end end
+        table.sort(w)
+        if x.usual and #w > 0 then k = math.min(1, x.usual / w[math.ceil(#w / 2)]) end
         local target, own = math.floor(base * e[2] * 0.8), FF.LastStart(e[4], id)
         -- im eigenen Haus gemessen: genau dieser Preis, wenn er zum heutigen Preisniveau noch passt
         if own then target = math.floor(math.min(own, base * e[2])) end
+        target = math.floor(target * k)
         c = { why = "Feiertag", target = target, max = math.floor(FF.Net(target) / (own and 1.15 or 1.5)), sell = date("!am %d.%m.", e[4]), body = e[1] .. " beginnt am " .. date("!%d.%m.", e[4]) .. (own and " Zum letzten Start kostete es bei dir etwa " .. FF.Money(own) .. ". Erst einmal gemessen." or " Beim letzten Mal war es zum Start viel teurer. Das ist erst einmal gemessen.") }
       end
     end
-    if not c and x.dir >= 3 and x.sold >= 20 then
-      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = x.target, max = math.floor(FF.Net(x.target) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
+    if not c and x.dir >= 3 and x.sold >= 20 and (x.qty or 0) <= x.sold * 10 then
+      local sell = FF.SellAt(x)
+      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = sell, max = math.floor(FF.Net(sell) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
     end
     if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
       c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp
@@ -340,7 +425,7 @@ function FF.Craft(r)
   end
   local p = FF.items[r.id]
   if not p then return cost end
-  return cost, FF.Net(p.minp * r.qty) - cost, p.target < p.minp * 0.8 and p.target or nil
+  return cost, FF.Net(p.minp * r.qty) - cost, (p.usual or p.target) < p.minp * 0.8 and (p.usual or p.target) or nil
 end
 -- Herstellungskosten pro Stück zum Marktwert. Zutaten, die nicht im Auktionshaus sind, werden wenn möglich selbst
 -- hergestellt gerechnet; was gar nicht zu kaufen ist, steht im zweiten Wert als { id, anzahl }.
@@ -558,7 +643,7 @@ function FF.Init()
   end
   db.cur = math.min(db.cur or 1, #db.lists)
   for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7, fsort = 1, purse = 1 }) do if db[k] == nil then db[k] = v end end
-  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names" }) do db[k] = db[k] or {} end
+  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "merchant" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
   if db.automail == nil then db.automail = true end
   db.key = db.key or "SPACE"; db.keep = db.keep or {}

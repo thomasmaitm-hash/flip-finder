@@ -134,7 +134,13 @@ public static class Prices {
     // Ein kaputtes Modell darf die Preise nicht aufhalten
     int forecasts = 0; string trouble = "";
     try { forecasts = Forecast.Run(modelFile, rows, hist, info, days); } catch (Exception e) { trouble = " (Prognosen fehlen: " + e.Message + ")"; }
-    var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi), S(p.Value.Qty)))) + "\"").ToList();
+    // Mitte der Tagestiefs aus den letzten 7 Tagen; daraus schätzt das Addon, wofür man Ware wirklich los wird
+    foreach (var p in hist) foreach (var x in p.Value) {
+      Row r; if (!rows[p.Key].TryGetValue(long.Parse(x.Key, Inv), out r)) continue;
+      var v = Arr(x.Value); var low = v.Skip(Math.Max(0, v.Length - 7)).Where(y => y != null && Num(Arr(y)[0]) > 0).Select(y => Num(Arr(y)[0])).OrderBy(y => y).ToList();
+      if (low.Count >= 4) r.Low = Math.Round((low[(low.Count - 1) / 2] + low[low.Count / 2]) / 2);
+    }
+    var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi), S(p.Value.Qty), S(p.Value.Low)))) + "\"").ToList();
     var history = hist.Select(p => "[\"" + p.Key + "\"]=\"" + string.Join(";", p.Value.Where(x => rows[p.Key].ContainsKey(long.Parse(x.Key, Inv))).Select(x => {
       var v = Arr(x.Value).Skip(Math.Max(0, Arr(x.Value).Length - 30)).ToArray(); return x.Key + ":" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[1])))) + "/" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[3])))); })) + "\"").ToList();
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
@@ -148,7 +154,7 @@ public static class Prices {
   }
 }
 
-public class Row { public double Min, Mkt, Target, Sold, Qty, Cls, Quality, Lo, Hi; public int Dir; }
+public class Row { public double Low, Min, Mkt, Target, Sold, Qty, Cls, Quality, Lo, Hi; public int Dir; }
 
 // Prognose: Merkmale aus dem Preisverlauf, dann Entscheidungsbäume aus model.txt (angelernt mit modell/train.py)
 public static class Forecast {
