@@ -502,24 +502,31 @@ local function ReadLoot(l, try)
   end
   NS.Refresh()
 end
+-- Schaut bei offener Beute jede Sekunde, ob die Plünderschwelle geändert wurde, und sortiert dann neu, was groß ist
+local function WatchThreshold(l, old)
+  C_Timer.After(1, function()
+    if looting ~= l then return end
+    local threshold = GetLootThreshold()
+    if threshold ~= old then
+      for slot, info in pairs(slots) do
+        if info.q < threshold and not (job and job.slot == slot) then
+          slots[slot] = nil
+          for i = #auto, 1, -1 do if auto[i].slot == slot and auto[i].state == "wait" then table.remove(auto, i) end end
+        end
+      end
+      ReadLoot(l, 1)
+    end
+    WatchThreshold(l, threshold)
+  end)
+end
+
 function events.LOOT_OPENED()
   NS.EndTest()
   local l = {}
   slots, auto = {}, {}
   looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
   ReadLoot(l, 1)
-end
--- Plünderschwelle bei offener Beute geändert: neu sortieren, was groß ist
-function events.PARTY_LOOT_METHOD_CHANGED()
-  if not looting then return end
-  local threshold = GetLootThreshold()
-  for slot, info in pairs(slots) do
-    if info.q < threshold and not (job and job.slot == slot) then
-      slots[slot] = nil
-      for i = #auto, 1, -1 do if auto[i].slot == slot and auto[i].state == "wait" then table.remove(auto, i) end end
-    end
-  end
-  ReadLoot(looting, 1)
+  WatchThreshold(l, GetLootThreshold())
 end
 function events.LOOT_SLOT_CLEARED(slot)
   local info = slots[slot]
