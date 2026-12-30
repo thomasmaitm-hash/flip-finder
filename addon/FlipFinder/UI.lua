@@ -420,6 +420,16 @@ function FF.FeeLine(target, cut, n)
   local fee = target - FF.Net(target, cut)
   return { n and n > 1 and "AH-Gebühr" or ("AH-Gebühr (%d %%)"):format(cut * 100 + 0.5), M(fee) .. (n and n > 1 and " (" .. n .. "x: " .. M(fee * n) .. ")" or "") }
 end
+-- Gewinn je Stück und für die gewählte Menge. Teurere Angebote weiter hinten sind in der Summe schon drin.
+function FF.GainLine(fl, n)
+  if n < 2 then return { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } end
+  local all = fl.profit * n
+  if atAH and live then
+    local sum, got = FF.CostFor(live.offers, n)
+    if got >= n then all = (fl.profit + fl.buy) * n - sum end
+  end
+  return { "Reingewinn", M(fl.profit) .. " (" .. n .. "x: " .. M(all) .. ")", all > 0 and GOLD or RED }
+end
 -- Mengenfeld zum Kaufen; immer da, auch solange der Preis noch geladen wird
 function FF.ShowQty()
   inpOn = true; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
@@ -480,7 +490,7 @@ function D_.flips(d, x)
   if d.no then D_.variant(d) return end
   local fl = FF.Flip(d.id, db.way, live and live.offers[1] and live.offers[1][1])
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { "Verkaufen für", M(fl.target) }, FF.FeeLine(fl.target, db.way == 3 and 0.15, qty()), { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { "Verkaufen für", M(fl.target) }, FF.FeeLine(fl.target, db.way == 3 and 0.15, qty()), FF.GainLine(fl, qty()) })
   if fl.risky then setBox("Riskant", fl.why) else
     local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
   end
