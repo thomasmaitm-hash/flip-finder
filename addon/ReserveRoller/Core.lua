@@ -1,6 +1,7 @@
 -- Reserve Roller: würfelt für die Reservierer aus LootReserve und verteilt das Item per Plündermeister.
 -- Ansage des Gewinners, Verlauf und Austragen der Reserve übernimmt LootReserve selbst.
 local _, NS = ...
+local L = NS.L
 local LR = LootReserve
 local S = LR.Server
 local NOT_ROLLED = LR.Constants.RollType.NotRolled
@@ -84,7 +85,7 @@ local function RollFor(entries, cb, progress)
     C_Timer.After(ROLL_TIMEOUT, function()
       if waiting and waiting.token == token then
         localRolls, waiting = true, nil
-        Say("/roll ist gerade nicht lesbar, die restlichen Würfe macht das Addon.")
+        Say(L"/roll ist gerade nicht lesbar, die restlichen Würfe macht das Addon.")
         step(math.random(1, 100))
       end
     end)
@@ -122,11 +123,11 @@ local function Numbered(names)
 end
 
 local function Missing(away)
-  return away and #away > 0 and " (nicht da: " .. table.concat(away, ", ") .. ")" or ""
+  return away and #away > 0 and L" (nicht da: " .. table.concat(away, ", ") .. ")" or ""
 end
 
 local function SaySole(link, player, away)
-  Say(("%s geht an >> %s <<, einzige Reserve%s"):format(link, player, Missing(away)), "win")
+  Say((L"%s geht an >> %s <<, einzige Reserve%s"):format(link, player, Missing(away)), "win")
 end
 
 -- ". Weitere: Bert 60, Cora 12", höchster zuerst
@@ -137,11 +138,11 @@ local function Others(rest)
   end)
   local list = {}
   for i, r in ipairs(rest) do list[i] = r.player .. " " .. RollText(r) end
-  return #list > 0 and ". Weitere: " .. table.concat(list, ", ") or ""
+  return #list > 0 and L". Weitere: " .. table.concat(list, ", ") or ""
 end
 
 local function WinText(link, r, rest)
-  return ("%s geht an >> %s << mit %s%s"):format(link, r.player, RollText(r), Others(rest))
+  return (L"%s geht an >> %s << mit %s%s"):format(link, r.player, RollText(r), Others(rest))
 end
 
 -- Liefert den Gewinner und die Würfe der entscheidenden Runde: { Spieler = { Wurf, ... } }
@@ -149,7 +150,7 @@ end
 local function Decide(entries, id, link, valid, cb, view, tie)
   view.state, view.tie, view.rolls = "roll", tie, {}
   for i, p in ipairs(entries) do view.rolls[i] = { player = p } end
-  if not tie then Say(("%s: Ich würfle für %s%s"):format(link, Numbered(entries), Missing(view.away)), "roll") end
+  if not tie then Say((L"%s: Ich würfle für %s%s"):format(link, Numbered(entries), Missing(view.away)), "roll") end
   NS.Render()
   RollFor(entries, function(rolls)
     if not valid() then return end
@@ -169,7 +170,7 @@ local function Decide(entries, id, link, valid, cb, view, tie)
       end
     end
     if #top > 1 then
-      Say(("%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), Others(rest)), "roll")
+      Say((L"%s: Gleichstand mit %d, neuer Wurf für %s%s"):format(link, best, Numbered(top), Others(rest)), "roll")
       return Decide(top, id, link, valid, cb, view, true)
     end
     Say(WinText(link, seen[top[1]], rest), "win")
@@ -188,7 +189,7 @@ local function Ready(quiet)
   if not (LR:IsLootMethodMasterLooter() and IsMasterLooter()) then return false end
   if not S.CurrentSession then return false end
   if S.CurrentSession.AcceptingReserves then
-    why = "In LootReserve kann noch reserviert werden. Beende dort erst die Reservierung und öffne die Beute dann erneut."
+    why = L"In LootReserve kann noch reserviert werden. Beende dort erst die Reservierung und öffne die Beute dann erneut."
   end
   if why and not quiet then Print(why) end
   return not why
@@ -224,7 +225,7 @@ local function WatchDelivery(j)
   end)
   C_Timer.After(GIVE_TIMEOUT, function()
     if job == j then
-      GiveUp(j, "ging nicht an " .. j.winner .. " (zu weit weg oder Taschen voll?). Beim nächsten Öffnen der Beute versuche ich es ohne neuen Wurf noch einmal.")
+      GiveUp(j, L"ging nicht an " .. j.winner .. L" (zu weit weg oder Taschen voll?). Beim nächsten Öffnen der Beute versuche ich es ohne neuen Wurf noch einmal.")
     end
   end)
 end
@@ -268,7 +269,7 @@ local function Start(slot, info)
       j.winner = owed.winner
       j.view.state, j.view.winner, j.view.roll = "give", owed.winner, owed.roll
       NS.Render()
-      Say(("%s: neuer Versuch, geht an >> %s << (bereits gewonnen)"):format(j.link, j.winner), "win")
+      Say((L"%s: neuer Versuch, geht an >> %s << (bereits gewonnen)"):format(j.link, j.winner), "win")
       WatchDelivery(j)
       S:MasterLootItem(j.item, j.winner)
       return
@@ -277,7 +278,7 @@ local function Start(slot, info)
     if not players then return Finish(j) end
     local here, away = Eligible(players, slot)
     if #here == 0 then
-      return GiveUp(j, "kein Reservierer ist da (" .. table.concat(away, ", ") .. "). Das Item wird von Hand vergeben.")
+      return GiveUp(j, L"kein Reservierer ist da (" .. table.concat(away, ", ") .. L"). Das Item wird von Hand vergeben.")
     end
     j.view.away = away
     local unique, count = {}, 0
@@ -292,7 +293,7 @@ local function Start(slot, info)
     end
     Decide(here, reservedID, j.link, valid, function(winner, rolls)
       j.winner = winner
-      if S.RequestedRoll then return GiveUp(j, "in LootReserve läuft gerade ein anderer Roll. Das Item geht von Hand an " .. winner .. ".") end
+      if S.RequestedRoll then return GiveUp(j, L"in LootReserve läuft gerade ein anderer Roll. Das Item geht von Hand an " .. winner .. ".") end
       NS.RecordRoll(here, winner, reservedID)
       Award(j, rolls)
     end, j.view)
@@ -302,8 +303,8 @@ end
 -- Verteilt ein reserviertes Item, um das die Spieler selbst gewürfelt haben.
 -- r: Zeile des Gewinners, rows: alle Würfe der Reservierer, sole: einziger Reservierer, ohne Wurf
 function NS.GiveReserved(e, r, rows, sole)
-  if job then return NS.Print("Es wird gerade noch ein Item verteilt.") end
-  if S.RequestedRoll then return NS.Print("In LootReserve läuft gerade ein anderer Roll. Beende ihn erst.") end
+  if job then return NS.Print(L"Es wird gerade noch ein Item verteilt.") end
+  if S.RequestedRoll then return NS.Print(L"In LootReserve läuft gerade ein anderer Roll. Beende ihn erst.") end
   local _, reservedID = Reservers(e.id)
   local view = { slot = e.slot, id = e.id, key = e.key, link = e.link, state = "give" }
   local j = { slot = e.slot, id = e.id, link = e.link, key = e.key, item = LR.ItemCache:Item(e.link), view = view, winner = r.player, how = "self" }
@@ -338,7 +339,7 @@ Next = function()
   if S.RequestedRoll or pending and pending.Timeout >= time() then
     if S.RequestedRoll and not busyNoted then
       busyNoted = true
-      Print("In LootReserve läuft noch ein Roll. Ich mache weiter, sobald er beendet ist.")
+      Print(L"In LootReserve läuft noch ein Roll. Ich mache weiter, sobald er beendet ist.")
     end
     local l = looting
     C_Timer.After(1, function() if looting == l then Next() end end)
@@ -468,6 +469,7 @@ function events.ADDON_LOADED(name)
   if name ~= "ReserveRoller" then return end
   ReserveRollerDB = ReserveRollerDB or {}
   db = ReserveRollerDB
+  NS.InitLang(db, db.on ~= nil)
   if db.on == nil then db.on = true end
   db.owed = db.owed or {}
   for key, list in pairs(db.owed) do
@@ -555,7 +557,7 @@ function events.LOOT_SLOT_CLEARED(slot)
   NS.Cleared(info.key, winner)
 end
 function events.LOOT_CLOSED()
-  if job and not job.winner then Say(job.link .. ": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.", "fail") end
+  if job and not job.winner then Say(job.link .. L": Beutefenster geschlossen, der Wurf ist abgebrochen und zählt nicht.", "fail") end
   looting, job, waiting = nil, nil, nil
   for i = #auto, 1, -1 do
     if auto[i].state ~= "done" and auto[i].state ~= "fail" then table.remove(auto, i) end
@@ -576,13 +578,13 @@ f:SetScript("OnEvent", function(_, e, ...) events[e](...) end)
 
 -- ---------- Befehle ----------
 local function Status()
-  Print(db.on and "Automatisches Würfeln ist an." or "Automatisches Würfeln ist aus, die Spieler würfeln selbst.")
+  Print(db.on and L"Automatisches Würfeln ist an." or L"Automatisches Würfeln ist aus, die Spieler würfeln selbst.")
   local s = S.CurrentSession
-  if not s then return Print("Auf diesem Charakter läuft keine LootReserve-Sitzung.") end
+  if not s then return Print(L"Auf diesem Charakter läuft keine LootReserve-Sitzung.") end
   local n = 0
   for _, r in pairs(s.ItemReserves) do if #r.Players > 0 then n = n + 1 end end
-  Print(n .. " reservierte Items gefunden." .. (s.AcceptingReserves and " Die Reservierung ist noch offen." or ""))
-  if not (LR:IsLootMethodMasterLooter() and IsMasterLooter()) then Print("Du bist gerade nicht Plündermeister.") end
+  Print(n .. L" reservierte Items gefunden." .. (s.AcceptingReserves and L" Die Reservierung ist noch offen." or ""))
+  if not (LR:IsLootMethodMasterLooter() and IsMasterLooter()) then Print(L"Du bist gerade nicht Plündermeister.") end
 end
 
 local function List()
@@ -599,14 +601,14 @@ NS.ShowReserves = List
 
 -- Kurzer Zustand für den Fensterkopf: Text und Farbe
 function NS.StatusLine()
-  if NS.test then return "Testlauf, es wird nichts verteilt", "gold" end
+  if NS.test then return L"Testlauf, es wird nichts verteilt", "gold" end
   local s = S.CurrentSession
-  if not s then return "Keine LootReserve-Sitzung", "red" end
-  if s.AcceptingReserves then return "Reservierung ist noch offen", "amber" end
-  if not NS.IsMaster() then return "Du bist nicht Plündermeister", "amber" end
+  if not s then return L"Keine LootReserve-Sitzung", "red" end
+  if s.AcceptingReserves then return L"Reservierung ist noch offen", "amber" end
+  if not NS.IsMaster() then return L"Du bist nicht Plündermeister", "amber" end
   local n = 0
   for _, r in pairs(s.ItemReserves) do if #r.Players > 0 then n = n + 1 end end
-  return (db.on and "Bereit  ·  " or "Selbst würfeln  ·  ") .. n .. (n == 1 and " Item reserviert" or " Items reserviert"), "accent"
+  return (db.on and L"Bereit  ·  " or L"Selbst würfeln  ·  ") .. n .. (n == 1 and L" Item reserviert" or L" Items reserviert"), "accent"
 end
 
 function NS.SetOn(on)
@@ -620,7 +622,7 @@ function NS.SetOn(on)
     end
   else
     if job and not job.winner then
-      Say(job.link .. ": Automatisches Würfeln ausgeschaltet, die bisherigen Würfe zählen nicht.", "fail")
+      Say(job.link .. L": Automatisches Würfeln ausgeschaltet, die bisherigen Würfe zählen nicht.", "fail")
       DropView(job.view)
       job, waiting = nil, nil
     end
@@ -635,32 +637,38 @@ SLASH_RESERVEROLLER1 = "/srloot"
 SlashCmdList.RESERVEROLLER = function(msg)
   local word, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   word = word:lower()
-  if word == "vertrauen" then
+  if word == "language" or word == "sprache" then
+    rest = rest:lower()
+    if rest:find("^en") then return NS.SetLang("en") end
+    if rest:find("^de") or rest == "german" then return NS.SetLang("de") end
+    return Print("/srloot language en, /srloot language de")
+  end
+  if word == "vertrauen" or word == "trust" then
     if rest == "" then return NS.Toggle("team") end
     return NS.Trust(rest, true)
   end
-  if word == "entfernen" and rest ~= "" then return NS.Trust(rest, false) end
+  if (word == "entfernen" or word == "remove") and rest ~= "" then return NS.Trust(rest, false) end
   msg = (msg or ""):lower():gsub("%s", "")
-  if msg == "an" then
+  if msg == "an" or msg == "on" then
     NS.SetOn(true)
-  elseif msg == "aus" or msg == "stop" then
+  elseif msg == "aus" or msg == "off" or msg == "stop" then
     NS.SetOn(false)
-  elseif msg == "fenster" then
+  elseif msg == "fenster" or msg == "window" then
     NS.Toggle()
   elseif msg == "bonus" then
     NS.Toggle("bonus")
-  elseif msg == "bonusan" or msg == "bonusaus" then
-    NS.SetBonus(msg == "bonusan")
-  elseif msg == "verlauf" then
+  elseif msg == "bonusan" or msg == "bonuson" or msg == "bonusaus" or msg == "bonusoff" then
+    NS.SetBonus(msg == "bonusan" or msg == "bonuson")
+  elseif msg == "verlauf" or msg == "log" then
     NS.Toggle("log")
   elseif msg == "test" then
     NS.ToggleTest()
-  elseif msg == "symbol" then
+  elseif msg == "symbol" or msg == "icon" then
     NS.ToggleIcon()
-  elseif msg == "liste" then
+  elseif msg == "liste" or msg == "list" then
     List()
   else
     Status()
-    Print("Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot verlauf, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen")
+    Print(L"Befehle: /srloot an, /srloot aus, /srloot liste, /srloot fenster, /srloot verlauf, /srloot test, /srloot symbol, /srloot bonus, /srloot bonus an, /srloot bonus aus, /srloot vertrauen, /srloot sprache")
   end
 end

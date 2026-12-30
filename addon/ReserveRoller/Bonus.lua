@@ -3,6 +3,7 @@
 -- Gespeichert wird jeder Wurf als eigener Eintrag. So lassen sich Listen mehrerer Plündermeister zusammenführen,
 -- ohne dass etwas doppelt zählt oder verloren geht.
 local _, NS = ...
+local L = NS.L
 local LR = LootReserve
 local STEP, CAP = 10, 50
 local PREFIX = "RsvRoller"
@@ -163,7 +164,7 @@ local function OnMessage(_, text, _, sender)
   if not DB().trusted[sender] then
     if msg.kind == "hello" and not hinted[sender] and next(DB().log) then
       hinted[sender] = true
-      NS.Print(sender .. " hat auch Reserve Roller. Zum Abgleichen der Bonusliste eintragen: /srloot vertrauen")
+      NS.Print(sender .. L" hat auch Reserve Roller. Zum Abgleichen der Bonusliste eintragen: /srloot vertrauen")
     end
     return
   end
@@ -176,7 +177,7 @@ local function OnMessage(_, text, _, sender)
       if not msg.log[id] then missing[id] = e; any = true end
     end
     local added = Merge(msg.log)
-    if added > 0 then NS.Print(("Bonusliste mit %s abgeglichen, %d neue Einträge."):format(sender, added)) end
+    if added > 0 then NS.Print((L"Bonusliste mit %s abgeglichen, %d neue Einträge."):format(sender, added)) end
     if any then Send({ kind = "add", log = missing }) end
   elseif msg.kind == "add" then
     Merge(msg.log)
@@ -222,13 +223,13 @@ end
 -- ---------- Bedienung ----------
 function NS.SetBonus(on)
   DB().on = on
-  NS.Print("Bad-Luck-Bonus ist " .. (on and "an." or "aus. Alle würfeln gleich, es wird nichts gezählt, und die gespeicherten Boni bleiben unverändert."))
+  NS.Print(L"Bad-Luck-Bonus ist " .. (on and L"an." or L"aus. Alle würfeln gleich, es wird nichts gezählt, und die gespeicherten Boni bleiben unverändert."))
   NS.RefreshBonus()
 end
 
 function NS.PostRule()
-  NS.Say(DB().on and ("Bad-Luck-Bonus ist an: +%d pro verlorenem Wurf auf dasselbe reservierte Item im selben Schlachtzug, höchstens +%d. Wer gewinnt, fängt wieder bei 0 an."):format(STEP, CAP)
-    or "Bad-Luck-Bonus ist aus: alle würfeln ohne Bonus, und es wird nichts gezählt.")
+  NS.Say(DB().on and (L"Bad-Luck-Bonus ist an: +%d pro verlorenem Wurf auf dasselbe reservierte Item im selben Schlachtzug, höchstens +%d. Wer gewinnt, fängt wieder bei 0 an."):format(STEP, CAP)
+    or L"Bad-Luck-Bonus ist aus: alle würfeln ohne Bonus, und es wird nichts gezählt.")
 end
 
 function NS.PostBonus(inst)
@@ -243,14 +244,14 @@ function NS.PostBonus(inst)
       table.insert(byKey[key].parts, r.player .. " +" .. r.value)
     end
   end
-  if #groups == 0 then return NS.Say("Bad-Luck-Bonus: noch keine Einträge.") end
+  if #groups == 0 then return NS.Say(L"Bad-Luck-Bonus: noch keine Einträge.") end
   for i = 1, math.min(10, #groups) do
     local g = groups[i]
     LR.ItemCache:Item(g.item):OnCache(function(item)
       NS.Say(("%s, %s: %s"):format(g.iname, item:GetLink() or "Item " .. g.item, table.concat(g.parts, ", ")))
     end)
   end
-  if #groups > 10 then NS.Say(("und %d weitere Items"):format(#groups - 10)) end
+  if #groups > 10 then NS.Say((L"und %d weitere Items"):format(#groups - 10)) end
 end
 
 -- Name wie im Raid geschrieben, Groß- und Kleinschreibung egal
@@ -264,16 +265,16 @@ function NS.Trust(typed, on)
     local list = {}
     for name in pairs(DB().trusted) do list[#list + 1] = name end
     table.sort(list)
-    return NS.Print("Abgleich mit: " .. (#list > 0 and table.concat(list, ", ") or "niemandem"))
+    return NS.Print(L"Abgleich mit: " .. (#list > 0 and table.concat(list, ", ") or L"niemandem"))
   end
   local name = Norm(FindName(typed))
   if not on then
     for known in pairs(DB().trusted) do if known:lower() == typed:lower() then name = known end end
   end
-  if name == Norm(LR:Me()) then return NS.Print("Das bist du selbst.") end
+  if name == Norm(LR:Me()) then return NS.Print(L"Das bist du selbst.") end
   DB().trusted[name] = on or nil
-  NS.Print(on and "Bonuslisten von " .. name .. " werden übernommen. " .. name .. " muss dich ebenfalls eintragen."
-    or name .. " ist aus dem Abgleich entfernt.")
+  NS.Print(on and L"Bonuslisten von " .. name .. L" werden übernommen. " .. name .. L" muss dich ebenfalls eintragen."
+    or name .. L" ist aus dem Abgleich entfernt.")
   lastHello = nil
   if on then NS.Hello() end
   NS.RefreshBonus()
@@ -290,9 +291,9 @@ function NS.ImportBonus(text)
   data = data and LibDeflate:DecompressDeflate(data)
   local ok, log
   if data then ok, log = AceSerializer:Deserialize(data) end
-  if not ok or type(log) ~= "table" then return NS.Print("Import fehlgeschlagen: Der Text ist unvollständig oder kein Export von Reserve Roller.") end
+  if not ok or type(log) ~= "table" then return NS.Print(L"Import fehlgeschlagen: Der Text ist unvollständig oder kein Export von Reserve Roller.") end
   local added = Merge(log)
-  NS.Print(added .. " neue Einträge übernommen." .. (added == 0 and " Du warst schon auf diesem Stand." or ""))
+  NS.Print(added .. L" neue Einträge übernommen." .. (added == 0 and L" Du warst schon auf diesem Stand." or ""))
   if added > 0 then lastHello = nil; NS.Hello() end
   return added
 end

@@ -1,11 +1,13 @@
-# 2.6.0 (Beta)
+# 2.7.0 (Beta)
 
 **English**
-- The Blizzard loot window is hidden while Reserve Roller shows the loot. Close Reserve Roller to get it back, or turn this off under "Mehr"
+- English and German: switch the window and all raid messages under "More" or with `/srloot language en`
+- The Blizzard loot window is hidden while Reserve Roller shows the loot. Close Reserve Roller to get it back, or turn this off under "More"
 - Once only gold and items below the loot threshold are left, the Blizzard window comes back by itself
 - Every item at or above the current loot threshold is shown, also reserved items while reserving is still open and after changing the threshold with the loot open
 
 **Deutsch**
+- Deutsch und Englisch: Fenster und alle Raidansagen umschaltbar unter „Mehr“ oder mit `/srloot sprache de`
 - Das Beutefenster von Blizzard ist ausgeblendet, solange Reserve Roller die Beute zeigt. Schließt du Reserve Roller, ist es wieder da. Abschaltbar unter „Mehr“
 - Sind nur noch Gold und Items unter der Plünderschwelle übrig, kommt das Blizzard-Fenster von selbst zurück
 - Alle Items ab der aktuellen Plünderschwelle werden angezeigt, auch reservierte bei noch offener Reservierung und nach einer Änderung der Schwelle bei offener Beute

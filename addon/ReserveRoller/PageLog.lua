@@ -1,5 +1,6 @@
 -- Reserve Roller, Seite "Verlauf": alle Drops eines Raids, automatisch und von Hand vergebene.
 local _, NS = ...
+local L = NS.L
 local K = NS.K
 local W = NS.PAGE_W
 local shown = 1        -- 1 = neuester Raid
@@ -29,8 +30,8 @@ local function Row(parent)
     if not e.link:find("item:%d") then return end
     GameTooltip:SetOwner(f, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink(e.link)
-    if e.src then GameTooltip:AddLine("Beute von: " .. e.src, 1, 1, 1) end
-    if e.res then GameTooltip:AddLine("Reserviert von: " .. table.concat(e.res, ", "), 1, 1, 1, true) end
+    if e.src then GameTooltip:AddLine(L"Beute von: " .. e.src, 1, 1, 1) end
+    if e.res then GameTooltip:AddLine(L"Reserviert von: " .. table.concat(e.res, ", "), 1, 1, 1, true) end
     GameTooltip:Show()
   end)
   f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -38,11 +39,11 @@ local function Row(parent)
 end
 
 local function Detail(e)
-  if not e.done then return e.res and "Reserviert von " .. table.concat(e.res, ", ") or "Nicht reserviert" end
-  if not e.winner then return "Empfänger unbekannt" end
+  if not e.done then return e.res and L"Reserviert von " .. table.concat(e.res, ", ") or L"Nicht reserviert" end
+  if not e.winner then return L"Empfänger unbekannt" end
   local text = K.Colored(e.winner, K.ClassColor(e.class))
-  if e.roll then return text .. "  ·  Wurf " .. e.roll end
-  if e.how == "auto" then return text .. "  ·  ohne Wurf" end
+  if e.roll then return text .. L"  ·  Wurf " .. e.roll end
+  if e.how == "auto" then return text .. L"  ·  ohne Wurf" end
   return text
 end
 
@@ -65,7 +66,7 @@ NS.pages.log = {
     local x = 3
     for _, t in ipairs(FILTERS) do
       local w = (W - 6) * t[3]
-      local b = K.Button(seg, t[2], w, 30, "plain", function() filter = t[1]; page.scroll:To(0); NS.Render() end)
+      local b = K.Button(seg, L(t[2]), w, 30, "plain", function() filter = t[1]; page.scroll:To(0); NS.Render() end)
       b:SetPoint("LEFT", x, 0)
       x = x + w
       page.tabs[t[1]] = b
@@ -94,11 +95,11 @@ NS.pages.log = {
     end
     if raid then
       page.raid:SetText(raid.iname)
-      page.info:SetText(("%s  ·  %d %s"):format(date("%d.%m.%Y", raid.t), count.all, count.all == 1 and "Item" or "Items"))
+      page.info:SetText(("%s  ·  %d %s"):format(date(L"%d.%m.%Y", raid.t), count.all, count.all == 1 and "Item" or "Items"))
       page.newer:Active(shown > 1)
       page.older:Active(shown < #raids)
       for _, t in ipairs(FILTERS) do
-        page.tabs[t[1]]:Label(t[2] .. " " .. count[t[1]])
+        page.tabs[t[1]]:Label(L(t[2]) .. " " .. count[t[1]])
         page.tabs[t[1]]:Style(filter == t[1] and "plain" or "tab")
       end
     end
@@ -112,15 +113,15 @@ NS.pages.log = {
       row.head:SetText(K.LinkName(e.link))
       row.head:Color(color)
       row.sub:SetText(Detail(e))
-      local how = e.done and HOW[e.how] or { "Offen", "red" }
-      row.how:SetText(how[1])
+      local how = e.done and HOW[e.how] or { L"Offen", "red" }
+      row.how:SetText(L(how[1]))
       row.how:Color(how[2])
       row.time:SetText(date("%H:%M", e.done or e.t))
     end
     page.rows:Trim(#list)
     page.empty:SetShown(#list == 0)
-    page.empty:SetText(raid and "Hier ist nichts dabei."
-      or "Noch keine Beute erfasst. Sobald du als Plündermeister Beute öffnest, erscheint hier jedes Item mit Gewinner und Wurf.")
+    page.empty:SetText(raid and L"Hier ist nichts dabei."
+      or L"Noch keine Beute erfasst. Sobald du als Plündermeister Beute öffnest, erscheint hier jedes Item mit Gewinner und Wurf.")
     page.scroll:Fit(#list * 58 - 6)
   end,
 }

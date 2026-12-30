@@ -1,5 +1,6 @@
 -- Reserve Roller, Seite "Bonus": Schalter, Auswahl nach Schlachtzug, alle Boni zum Korrigieren.
 local _, NS = ...
+local L = NS.L
 local K = NS.K
 local W = NS.PAGE_W
 local filter -- Schlachtzug, nil = alle
@@ -23,8 +24,8 @@ NS.pages.bonus = {
     local top = K.Card(page, W, 58)
     top:SetPoint("TOPLEFT", 0, -4)
     local head, sub = K.Lines(top, 14, 66)
-    head:SetText("Bad-Luck-Bonus")
-    sub:SetText("+10 pro verlorenem Wurf, höchstens +50")
+    head:SetText(L"Bad-Luck-Bonus")
+    sub:SetText(L"+10 pro verlorenem Wurf, höchstens +50")
     page.switch = K.Switch(top, function() NS.SetBonus(not NS.BonusDB().on) end)
     page.switch:SetPoint("RIGHT", -12, 0)
     page.switch.caption = "Bonusschalter"
@@ -39,17 +40,17 @@ NS.pages.bonus = {
     page.empty:SetWordWrap(true)
     page.empty:SetJustifyH("CENTER")
     page.empty:SetPoint("CENTER", 0, -10)
-    page.empty:SetText("Noch keine Boni. Wer bei eingeschaltetem Bonus einen Wurf auf ein reserviertes Item verliert, erscheint hier.")
+    page.empty:SetText(L"Noch keine Boni. Wer bei eingeschaltetem Bonus einen Wurf auf ein reserviertes Item verliert, erscheint hier.")
     page.last = K.Text(page, 12, "faint")
     page.last:SetPoint("BOTTOMLEFT", 2, 58)
     page.last:SetWidth(W - 4)
     local half = (W - 8) / 2
-    K.Button(page, "Liste posten", half, 38, "plain", function() NS.PostBonus(filter) end):SetPoint("BOTTOMLEFT", 0, 12)
-    K.Button(page, "Regel posten", half, 38, "gold", function() NS.PostRule() end):SetPoint("BOTTOMRIGHT", 0, 12)
+    K.Button(page, L"Liste posten", half, 38, "plain", function() NS.PostBonus(filter) end):SetPoint("BOTTOMLEFT", 0, 12)
+    K.Button(page, L"Regel posten", half, 38, "gold", function() NS.PostRule() end):SetPoint("BOTTOMRIGHT", 0, 12)
   end,
   render = function(page)
     page.switch:Set(NS.BonusDB().on)
-    local all, insts, known = NS.BonusRows(), { { nil, "Alle" } }, {}
+    local all, insts, known = NS.BonusRows(), { { nil, L"Alle" } }, {}
     for _, r in ipairs(all) do
       if not known[r.inst] then known[r.inst] = true; insts[#insts + 1] = { r.inst, r.iname } end
     end
@@ -94,7 +95,7 @@ NS.pages.bonus = {
     end
     page.rows:Trim(n)
     page.label:SetPoint("TOPLEFT", 2, -y)
-    page.label:Set("Boni", n)
+    page.label:Set(L"Boni", n)
     page.label:SetShown(n > 0)
     page.empty:SetShown(n == 0)
     y = y + 24
@@ -103,6 +104,6 @@ NS.pages.bonus = {
     page.scroll:SetHeight(NS.PAGE_H - y - 82)
     page.scroll:Fit(n * 54 - 6)
     local last = NS.LastEntry()
-    page.last:SetText(last and ("Letzter Eintrag: %s von %s"):format(date("%d.%m. %H:%M", last.t), last.by) or "")
+    page.last:SetText(last and (L"Letzter Eintrag: %s von %s"):format(date(L"%d.%m. %H:%M", last.t), last.by) or "")
   end,
 }

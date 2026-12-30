@@ -1,5 +1,6 @@
 -- Reserve Roller, das Fenster: Kopf mit Status, Seiten, Leiste unten.
 local _, NS = ...
+local L = NS.L
 local K = NS.K
 local WIDTH, HEIGHT, HEAD, NAV, PAD = 372, 620, 68, 62, 14
 NS.PAGE_W, NS.PAGE_H = WIDTH - 2 * PAD, HEIGHT - HEAD - NAV
@@ -10,6 +11,7 @@ local frame, current
 local built, tabs = {}, {}
 local auto         -- von selbst für eine Beute geöffnet, schließt sich danach wieder
 local shownFor
+local escAdded     -- der Name bleibt beim Neubau gleich
 
 local function Build()
   frame = CreateFrame("Frame", "ReserveRollerFrame", UIParent)
@@ -31,7 +33,7 @@ local function Build()
   end)
   frame:SetScript("OnShow", function() NS.UpdateCover() end)
   frame:SetScript("OnHide", function() auto = nil; NS.EndTest(); NS.UpdateCover() end)
-  if UISpecialFrames then table.insert(UISpecialFrames, "ReserveRollerFrame") end -- Esc schließt
+  if UISpecialFrames and not escAdded then escAdded = true; table.insert(UISpecialFrames, "ReserveRollerFrame") end -- Esc schließt
 
   K.Fill(frame, 18, "window")
   K.Edge(frame, 18, "edge")
@@ -80,7 +82,7 @@ local function Build()
     b.icon:SetPoint("CENTER", 0, 9)
     b.text = K.Text(b, 11, "faint", true)
     b.text:SetPoint("CENTER", 0, -15)
-    b.text:SetText(t[2])
+    b.text:SetText(L(t[2]))
     b.caption = "Leiste " .. t[2]
     b:SetScript("OnClick", function() NS.Open(t[1]) end)
     b:SetScript("OnEnter", function() if current ~= t[1] then K.Tint(b.icon, "text"); b.text:Color("text") end end)
@@ -126,6 +128,17 @@ function NS.Open(name)
   end
   frame:Show()
   NS.Render()
+end
+
+-- Baut das Fenster neu auf, damit alle Beschriftungen die neue Sprache haben
+function NS.Rebuild()
+  if not frame then return end
+  local old, page = frame, frame:IsShown() and current
+  old:SetScript("OnHide", nil) -- ein laufender Test soll weitergehen
+  frame, current, built, tabs = nil, nil, {}, {}
+  old:Hide()
+  if page then NS.Open(page) end
+  NS.UpdateCover()
 end
 
 -- Öffnet die Seite. Ist sie schon offen, schließt sich das Fenster.

@@ -2,7 +2,7 @@
 
 **Companion addon for LootReserve.** It rolls for everyone who reserved an item, announces the result in raid chat and hands the item to the winner via master loot. Everything nobody reserved is handled from one small window.
 
-> **Language note:** the interface and all raid messages are currently in **German** only.
+> **Language note:** the interface and all raid messages are available in **English and German**. Switch under "More" or with `/srloot language en`.
 
 ## What it does
 
@@ -11,7 +11,7 @@
 - When you open the loot, your character does one visible `/roll 100` per reserver, in turn. Nobody else has to roll.
 - Results go to raid chat, ties are rerolled, and the winner gets the item via master loot.
 - Only one reserver present? They get the item without a roll.
-- Prefer real rolls? Untick "Automatisch würfeln" and the reservers roll themselves. Rolls from players without a reserve are listed separately, and you assign with a click.
+- Prefer real rolls? Untick "Automatic rolling" and the reservers roll themselves. Rolls from players without a reserve are listed separately, and you assign with a click.
 - Reservers who are offline or not eligible for the loot are named and skipped.
 
 **Unreserved items, one click**
@@ -45,13 +45,13 @@ Other raid members do not need this addon.
 | Command | Effect |
 |---|---|
 | `/srloot` | Status and list of commands |
-| `/srloot fenster` | Open or close the window |
-| `/srloot verlauf` | Open the loot history |
+| `/srloot window` | Open or close the window |
+| `/srloot log` | Open the loot history |
 | `/srloot test` | Start or stop the test mode |
-| `/srloot an`, `/srloot aus` | Automatic rolling on or off |
-| `/srloot liste` | Show all reserves in your own chat |
+| `/srloot on`, `/srloot off` | Automatic rolling on or off |
+| `/srloot list` | Show all reserves in your own chat |
 | `/srloot bonus` | Open the bonus page |
-| `/srloot symbol` | Show or hide the minimap button |
+| `/srloot icon` | Show or hide the minimap button |
 
 ## Good to know
 This is a beta. Please try the test mode first and keep an eye on the first real raid.

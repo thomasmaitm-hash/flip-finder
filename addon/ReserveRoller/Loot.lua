@@ -1,5 +1,6 @@
 -- Reserve Roller, freie Beute: posten, Würfe sammeln, zuteilen. Die Anzeige dazu steht in PageLoot.lua.
 local _, NS = ...
+local L = NS.L
 local LR = LootReserve
 local S = LR.Server
 local MAX_AGE = 600 -- Würfe nach 10 Minuten vergessen
@@ -38,11 +39,11 @@ end
 
 local function Leaders(round)
   local top, names = round.rolls[1], {}
-  if not top then return "keine Würfe" end
+  if not top then return L"keine Würfe" end
   for _, r in ipairs(round.rolls) do
     if r.spec == top.spec and r.total == top.total then names[#names + 1] = r.player end
   end
-  return ("vorne: %s (%s, Wurf %d)"):format(table.concat(names, " und "), round.specs[top.spec].name, top.total)
+  return (L"vorne: %s (%s, Wurf %d)"):format(table.concat(names, L" und "), L(round.specs[top.spec].name), top.total)
 end
 
 -- Zählt im Sekundentakt herunter. Vergeben wird nichts, das bleibt ein Klick.
@@ -52,7 +53,7 @@ local function Tick(round)
     round.left = round.left - 1
     if round.left <= 0 then
       round.left, round.over = nil, true
-      NS.Say(round.link .. ": Zeit ist um, " .. Leaders(round), round.allowed and "roll" or "free")
+      NS.Say(round.link .. L": Zeit ist um, " .. Leaders(round), round.allowed and "roll" or "free")
     else
       Tick(round)
     end
@@ -63,15 +64,15 @@ end
 -- ---------- Ablauf ----------
 -- Freie Items: Mainspec und Offspec. Reservierte ohne automatisches Würfeln: die Reservierer selbst.
 function NS.Post(e)
-  if NS.Busy() then return NS.Print("Erst sind die reservierten Items dran, gleich noch einmal klicken.") end
+  if NS.Busy() then return NS.Print(L"Erst sind die reservierten Items dran, gleich noch einmal klicken.") end
   if giving then return end
   active = { key = e.key, id = e.id, link = e.link, time = time(), rolls = {}, specs = e.res and SELF or SPECS, allowed = e.allowed }
   local limit = NS.RollTime()
   if limit > 0 then active.limit, active.left = limit, limit end
   NS.Say(e.link .. (e.count > 1 and " x" .. e.count or "") .. (e.res
-    and (": reserviert von %s%s. Bitte selbst würfeln: /roll %d"):format(table.concat(e.res, ", "), NS.Missing(e.away), SELF[1].max)
-    or (": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max))
-    .. (limit > 0 and (" - %d Sekunden Zeit"):format(limit) or ""), e.res and "roll" or "free")
+    and (L": reserviert von %s%s. Bitte selbst würfeln: /roll %d"):format(table.concat(e.res, ", "), NS.Missing(e.away), SELF[1].max)
+    or (L": nicht reserviert. Mainspec (MS): /roll %d - Offspec (OS): /roll %d - MS geht vor OS"):format(SPECS[1].max, SPECS[2].max))
+    .. (limit > 0 and (L" - %d Sekunden Zeit"):format(limit) or ""), e.res and "roll" or "free")
   if limit > 0 then Tick(active) end
   NS.Refresh()
   if NS.test then NS.TestRolls(active, e.res) end
@@ -119,11 +120,11 @@ end
 
 -- r: Zeile aus der Runde oder { player, enchant = true } oder { player, sole = true }
 local function Give(e, r)
-  if not e then return NS.Print("Das Item liegt nicht im offenen Beutefenster.") end
-  if NS.Busy() or giving then return NS.Print("Es wird gerade noch ein Item verteilt.") end
+  if not e then return NS.Print(L"Das Item liegt nicht im offenen Beutefenster.") end
+  if NS.Busy() or giving then return NS.Print(L"Es wird gerade noch ein Item verteilt.") end
   local g = { key = e.key, player = r.player, roll = r.total, link = e.link, mark = "win" }
   if r.enchant then
-    g.how, g.mark, g.text = "enchant", "enchant", ("%s: kein Wurf, geht zum Entzaubern an >> %s <<"):format(e.link, r.player)
+    g.how, g.mark, g.text = "enchant", "enchant", (L"%s: kein Wurf, geht zum Entzaubern an >> %s <<"):format(e.link, r.player)
   elseif e.res and (r.sole or r.spec == 1) then
     local rows, rest = {}, {}
     for _, x in ipairs(r.sole and {} or active.rolls) do
@@ -137,10 +138,10 @@ local function Give(e, r)
       return NS.GiveReserved(e, r, rows, r.sole)
     end
     g.how = "self"
-    g.text = r.sole and ("%s geht an >> %s <<, einzige Reserve"):format(e.link, r.player) or NS.WinText(e.link, r, rest)
+    g.text = r.sole and (L"%s geht an >> %s <<, einzige Reserve"):format(e.link, r.player) or NS.WinText(e.link, r, rest)
   else
     local s = active.specs[r.spec]
-    g.how, g.text = s.how, ("%s geht an >> %s << (%s, Wurf %d)"):format(e.link, r.player, s.name, r.total)
+    g.how, g.text = s.how, (L"%s geht an >> %s << (%s, Wurf %d)"):format(e.link, r.player, L(s.name), r.total)
   end
   giving = g
   if NS.test then return NS.TestGive(e) end
@@ -151,7 +152,7 @@ local function Give(e, r)
   C_Timer.After(4, function()
     if giving ~= g then return end
     giving = nil
-    NS.Say(g.link .. " ging nicht an " .. g.player .. " (zu weit weg oder Taschen voll?).", "fail")
+    NS.Say(g.link .. L" ging nicht an " .. g.player .. L" (zu weit weg oder Taschen voll?).", "fail")
     NS.Refresh()
   end)
   S:MasterLootItem(LR.ItemCache:Item(e.link), r.player)
@@ -175,7 +176,7 @@ end
 function NS.Disenchant()
   if not active or #active.rolls > 0 then return end
   local who = NS.Enchanter()
-  if not who then return NS.Print("Kein Entzauberer in der Gruppe. Trag ihn unter Mehr ein.") end
+  if not who then return NS.Print(L"Kein Entzauberer in der Gruppe. Trag ihn unter Mehr ein.") end
   Give(Find(active.key), { player = who, enchant = true })
 end
 

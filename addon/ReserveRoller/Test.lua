@@ -1,6 +1,7 @@
 -- Reserve Roller, Testmodus: spielt eine Beute durch, ohne Raid, ohne Raidchat und ohne etwas zu verteilen.
 -- Liest vorhandene Reserven nur aus. In LootReserve und in den gespeicherten Daten ändert sich nichts.
 local _, NS = ...
+local L = NS.L
 local LR = LootReserve
 local NAMES = { "Anna", "Bert", "Cora", "Dirk", "Elsa" }
 local SAMPLES = { 17063, 18814, 18803, 19019 } -- Beispiel-Items
@@ -38,7 +39,7 @@ local function Run(t)
     local e = t.reserved[i]
     if not e then
       t.items = t.manual
-      NS.Say("Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll 100 oder /roll 99 machen.")
+      NS.Say(L"Im Fenster liegen zwei Items ohne Reserve: Posten klicken, Würfe abwarten, zuteilen. Du kannst auch selbst /roll 100 oder /roll 99 machen.")
       return NS.Refresh()
     end
     local function done(winner, rolls)
@@ -64,7 +65,7 @@ local function Run(t)
       t.items[#t.items + 1] = e
     end
     for _, e in ipairs(t.manual) do t.items[#t.items + 1] = e end
-    NS.Say("Automatisches Würfeln ist aus. Posten klicken, Würfe abwarten, zuteilen.")
+    NS.Say(L"Automatisches Würfeln ist aus. Posten klicken, Würfe abwarten, zuteilen.")
     return NS.Refresh()
   end
   for _, e in ipairs(t.reserved) do e.state = "wait" end
@@ -75,7 +76,7 @@ end
 
 function NS.ToggleTest()
   if NS.test then return NS.EndTest() end
-  if NS.Looting() then return NS.Print("Schließ erst das Beutefenster, dann geht der Test.") end
+  if NS.Looting() then return NS.Print(L"Schließ erst das Beutefenster, dann geht der Test.") end
   NS.ResetRolls()
   local reserved, real = ReservedItems()
   local t = { items = {}, auto = {}, reserved = reserved, manual = {
@@ -84,14 +85,14 @@ function NS.ToggleTest()
   } }
   NS.test = t
   NS.NewTestRaid()
-  NS.Say("gestartet. Nur du siehst diese Zeilen, es wird nichts verteilt.")
-  NS.Say(real and "Ich nehme Reserven aus deiner LootReserve-Sitzung. Alle Reservierer gelten als anwesend."
-    or "Keine Reserven in LootReserve gefunden, ich nehme erfundene Spieler.")
+  NS.Say(L"gestartet. Nur du siehst diese Zeilen, es wird nichts verteilt.")
+  NS.Say(real and L"Ich nehme Reserven aus deiner LootReserve-Sitzung. Alle Reservierer gelten als anwesend."
+    or L"Keine Reserven in LootReserve gefunden, ich nehme erfundene Spieler.")
   local n = 0
   for _, list in ipairs({ t.reserved, t.manual }) do
     for _, e in ipairs(list) do
       n = n + 1
-      e.link, e.icon = "[Testitem " .. n .. "]", Icon(e.id)
+      e.link, e.icon = L"[Testitem " .. n .. "]", Icon(e.id)
       LR.ItemCache:Item(e.id):OnCache(function(item) e.link = item:GetLink() or e.link end)
     end
   end
@@ -123,7 +124,7 @@ end
 
 function NS.EndTest()
   if not NS.test then return end
-  NS.Say("beendet. Es wurde nichts verteilt. Das Ergebnis steht noch unter Verlauf.")
+  NS.Say(L"beendet. Es wurde nichts verteilt. Das Ergebnis steht noch unter Verlauf.")
   NS.test = nil
   NS.ResetRolls()
   NS.Refresh()

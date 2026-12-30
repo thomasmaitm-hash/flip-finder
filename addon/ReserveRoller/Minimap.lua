@@ -1,5 +1,6 @@
 -- Reserve Roller, Symbol an der Minimap. LibDataBroker und LibDBIcon bringt LootReserve mit.
 local _, NS = ...
+local L = NS.L
 local NAME = "ReserveRoller"
 local icon, object
 
@@ -24,11 +25,11 @@ function NS.InitIcon()
     end,
     OnTooltipShow = function(tip)
       tip:AddLine("Reserve Roller")
-      tip:AddLine("Automatisch würfeln: " .. (NS.DB().on and "|cff40ff40an|r" or "|cffff4040aus|r"), 1, 1, 1)
-      tip:AddLine("Linksklick: Fenster öffnen")
-      tip:AddLine("Rechtsklick: Automatisches Würfeln an oder aus")
-      tip:AddLine("Umschalt+Klick: Test starten oder beenden")
-      tip:AddLine("Strg+Klick: Bad-Luck-Bonus (" .. (NS.BonusDB().on and "an" or "aus") .. ")")
+      tip:AddLine(L"Automatisch würfeln: " .. (NS.DB().on and L"|cff40ff40an|r" or L"|cffff4040aus|r"), 1, 1, 1)
+      tip:AddLine(L"Linksklick: Fenster öffnen")
+      tip:AddLine(L"Rechtsklick: Automatisches Würfeln an oder aus")
+      tip:AddLine(L"Umschalt+Klick: Test starten oder beenden")
+      tip:AddLine(L"Strg+Klick: Bad-Luck-Bonus (" .. (NS.BonusDB().on and L"an" or L"aus") .. ")")
     end,
   })
   NS.DB().minimap = NS.DB().minimap or {}
@@ -39,9 +40,9 @@ end
 function NS.IconShown() return object ~= nil and not NS.DB().minimap.hide end
 
 function NS.ToggleIcon()
-  if not object then return NS.Print("Die Symbol-Bibliothek wurde nicht gefunden.") end
+  if not object then return NS.Print(L"Die Symbol-Bibliothek wurde nicht gefunden.") end
   local m = NS.DB().minimap
   m.hide = not m.hide
   if m.hide then icon:Hide(NAME) else icon:Show(NAME) end
-  NS.Print(m.hide and "Symbol ausgeblendet, /srloot symbol holt es zurück." or "Symbol eingeblendet.")
+  NS.Print(m.hide and L"Symbol ausgeblendet, /srloot symbol holt es zurück." or L"Symbol eingeblendet.")
 end

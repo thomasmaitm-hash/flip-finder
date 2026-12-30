@@ -1,5 +1,6 @@
 -- Reserve Roller, Seite "Beute": oben live die reservierten Items, darunter freie Items, darunter die Würfe nach Mainspec und Offspec.
 local _, NS = ...
+local L = NS.L
 local K = NS.K
 local W = NS.PAGE_W
 
@@ -9,7 +10,7 @@ local function ItemCard(parent)
   f.icon = K.ItemIconFrame(f)
   f.icon:SetPoint("LEFT", 10, 0)
   f.head, f.sub = K.Lines(f, 57, 118)
-  f.post = K.Button(f, "Posten", nil, 32, "gold", function() if f.sole then NS.GiveSole(f.item) else NS.Post(f.item) end end)
+  f.post = K.Button(f, L"Posten", nil, 32, "gold", function() if f.sole then NS.GiveSole(f.item) else NS.Post(f.item) end end)
   f.post:SetPoint("RIGHT", -10, 0)
   -- Restzeit als Balken am unteren Rand, läuft zwischen den Sekunden weich weiter
   f.bar = CreateFrame("Frame", nil, f)
@@ -70,7 +71,7 @@ local function RollRow(parent)
   f.name = K.Text(f, 13, "text", true)
   f.name:SetPoint("LEFT", 55, 0)
   f.name:SetPoint("RIGHT", -100, 0)
-  f.give = K.Button(f, "Zuteilen", nil, 26, "plain", function() NS.Assign(f.entry) end)
+  f.give = K.Button(f, L"Zuteilen", nil, 26, "plain", function() NS.Assign(f.entry) end)
   f.give:SetPoint("RIGHT", -10, 0)
   f.note = K.Text(f, 12, "accent", true)
   f.note:SetPoint("RIGHT", -14, 0)
@@ -84,13 +85,13 @@ local STATE = {
 
 local function AutoDetail(e)
   if e.winner then
-    return K.Colored(e.winner, K.PlayerColor(e.winner)) .. "  ·  " .. (e.roll and "Wurf " .. e.roll or "einzige Reserve")
+    return K.Colored(e.winner, K.PlayerColor(e.winner)) .. "  ·  " .. (e.roll and L"Wurf " .. e.roll or L"einzige Reserve")
   end
-  if e.state == "hold" then return "Erst Reservierung beenden" end
-  if e.state ~= "roll" then return "Reserviert" end
-  if e.tie then return "Gleichstand, neuer Wurf" end
-  if e.away and #e.away > 0 then return "Nicht da: " .. table.concat(e.away, ", ") end
-  return #e.rolls .. " Reservierer"
+  if e.state == "hold" then return L"Erst Reservierung beenden" end
+  if e.state ~= "roll" then return L"Reserviert" end
+  if e.tie then return L"Gleichstand, neuer Wurf" end
+  if e.away and #e.away > 0 then return L"Nicht da: " .. table.concat(e.away, ", ") end
+  return #e.rolls .. L" Reservierer"
 end
 
 local function BonusNote(r)
@@ -111,7 +112,7 @@ end
 NS.pages.loot = {
   build = function(page)
     page.scroll = K.Scroll(page, W)
-    page.auto = K.Check(page, W, "Automatisch würfeln", function() NS.SetOn(not NS.DB().on) end)
+    page.auto = K.Check(page, W, L"Automatisch würfeln", function() NS.SetOn(not NS.DB().on) end)
     page.auto:SetPoint("TOPLEFT", 0, -2)
     page.scroll:SetPoint("TOPLEFT", 0, -36)
     page.scroll:SetHeight(NS.PAGE_H - 42)
@@ -131,23 +132,23 @@ NS.pages.loot = {
     logo:SetPoint("TOP")
     local head = K.Text(e, 16, "text", true)
     head:SetPoint("TOP", 0, -114)
-    head:SetText("Keine freie Beute")
+    head:SetText(L"Keine freie Beute")
     local sub = K.Text(e, 13, "muted")
     sub:SetPoint("TOP", 0, -140)
     sub:SetWidth(270)
     sub:SetWordWrap(true)
     sub:SetJustifyH("CENTER")
-    sub:SetText("Items ohne Reserve erscheinen hier, sobald du als Plündermeister Beute öffnest.")
+    sub:SetText(L"Items ohne Reserve erscheinen hier, sobald du als Plündermeister Beute öffnest.")
     page.test = K.Button(e, "", 150, 34, "plain", function() NS.ToggleTest() end)
     page.test:SetPoint("TOP", 0, -196)
     page.empty = e
   end,
   render = function(page)
     local items, auto, round, giving = NS.ManualItems(), NS.AutoItems(), NS.Round()
-    page.auto:Set(NS.DB().on, NS.DB().on and "Addon würfelt" or "Spieler würfeln selbst")
+    page.auto:Set(NS.DB().on, NS.DB().on and L"Addon würfelt" or L"Spieler würfeln selbst")
     page.empty:SetShown(#items + #auto == 0)
     page.scroll:SetShown(#items + #auto > 0)
-    page.test:Label(NS.test and "Test beenden" or "Testlauf starten")
+    page.test:Label(NS.test and L"Test beenden" or L"Testlauf starten")
     local y, nItem, nSpec, nRoll = 0, 0, 0, 0
     page.enchant:Hide()
 
@@ -158,7 +159,7 @@ NS.pages.loot = {
     if #auto > 0 then
       page.autoLabel:ClearAllPoints()
       page.autoLabel:SetPoint("TOPLEFT", 2, -4)
-      page.autoLabel:Set("Reserviert", #auto)
+      page.autoLabel:Set(L"Reserviert", #auto)
       y = 28
     end
     for _, e in ipairs(auto) do
@@ -176,7 +177,7 @@ NS.pages.loot = {
       card.post:Hide()
       card.bar:Set(nil)
       card.status:Show()
-      card.status:SetText(STATE[e.state][1])
+      card.status:SetText(L(STATE[e.state][1]))
       card.status:Color(STATE[e.state][2])
       y = y + 56 + 8
       if e == open then
@@ -202,7 +203,7 @@ NS.pages.loot = {
           line.name:Color(K.PlayerColor(r.player))
           line.give:Hide()
           line.note:Show()
-          line.note:SetText(lead and (e.winner and "Gewinnt" or "Führt") or "")
+          line.note:SetText(lead and (e.winner and L"Gewinnt" or L"Führt") or "")
           y = y + 34
         end
         y = y + 8
@@ -213,7 +214,7 @@ NS.pages.loot = {
     if #items > 0 then
       page.label:ClearAllPoints()
       page.label:SetPoint("TOPLEFT", 2, -(y + 4))
-      page.label:Set(NS.DB().on and "Freie Beute" or "Beute", #items)
+      page.label:Set(NS.DB().on and L"Freie Beute" or L"Beute", #items)
       y = y + 28
     end
     for _, e in ipairs(items) do
@@ -232,11 +233,11 @@ NS.pages.loot = {
       card.head:Color(color)
       local n = on and #round.rolls or 0
       card.sub:SetText((e.count > 1 and e.count .. "×  ·  " or "")
-        .. (not on and (e.res and "Reserviert von " .. table.concat(e.res, ", ") or "nicht reserviert") or n == 0 and (round.over and "keine Würfe" or "warte auf Würfe") or n == 1 and "1 Wurf" or n .. " Würfe")
-        .. (on and round.left and "  ·  noch " .. round.left .. " s" or on and round.over and "  ·  Zeit um" or ""))
+        .. (not on and (e.res and L"Reserviert von " .. table.concat(e.res, ", ") or L"nicht reserviert") or n == 0 and (round.over and L"keine Würfe" or L"warte auf Würfe") or n == 1 and L"1 Wurf" or n .. L" Würfe")
+        .. (on and round.left and L"  ·  noch " .. round.left .. " s" or on and round.over and L"  ·  Zeit um" or ""))
       card.bar:Set(on and round.left or nil, on and round.limit)
       card.sole = not on and e.res and #e.res == 1
-      card.post:Label(on and "Neu posten" or card.sole and "Vergeben" or "Posten")
+      card.post:Label(on and L"Neu posten" or card.sole and L("Vergeben", "Award") or L"Posten")
       card.post:Style(on and "plain" or "gold")
       card.post:Active(not giving)
       y = y + 56 + 8
@@ -250,9 +251,9 @@ NS.pages.loot = {
           row:ClearAllPoints()
           row:SetPoint("TOPLEFT", 0, -y)
           K.Tint(row.bar, s.color)
-          row.head:SetText(s.name)
+          row.head:SetText(L(s.name))
           row.cmd:SetText("/roll " .. s.max)
-          row.count:SetText(count > 0 and count or "noch keiner")
+          row.count:SetText(count > 0 and count or L"noch keiner")
           y = y + 26
           for _, r in ipairs(round.rolls) do
             if r.spec == spec then
@@ -266,7 +267,7 @@ NS.pages.loot = {
               line.badge.edge:Set(s.color)
               line.roll:SetText(r.total)
               line.roll:Color(s.color)
-              line.name:SetText(r.player .. BonusNote(r) .. (r.late and K.Colored("   zu spät", K.C.faint) or ""))
+              line.name:SetText(r.player .. BonusNote(r) .. (r.late and K.Colored(L"   zu spät", K.C.faint) or ""))
               line.name:Color(K.PlayerColor(r.player))
               line.give:Style(r == round.rolls[1] and "gold" or "plain")
               line.give:Active(not giving)
@@ -279,9 +280,9 @@ NS.pages.loot = {
           local who = NS.Enchanter()
           page.enchant:ClearAllPoints()
           page.enchant:SetPoint("TOPLEFT", 0, -y)
-          page.enchant.head:SetText("Will es keiner?")
-          page.enchant.sub:SetText(who and "Ohne Wurf an " .. who or "Kein Entzauberer in der Gruppe")
-          page.enchant.button:Label(who and "Entzaubern" or "Auswählen")
+          page.enchant.head:SetText(L"Will es keiner?")
+          page.enchant.sub:SetText(who and L"Ohne Wurf an " .. who or L"Kein Entzauberer in der Gruppe")
+          page.enchant.button:Label(who and L"Entzaubern" or L"Auswählen")
           page.enchant.button:Active(not giving)
           page.enchant:Show()
           y = y + 48 + 8

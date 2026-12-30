@@ -1,5 +1,6 @@
 -- Reserve Roller, Unterseite von "Mehr": Entzauberer und Ersatz auswählen.
 local _, NS = ...
+local L = NS.L
 local K = NS.K
 local W = NS.PAGE_W
 local source
@@ -22,8 +23,8 @@ local function Row(parent)
   f.avatar = K.Avatar(f)
   f.avatar:SetPoint("LEFT", 10, 0)
   f.head, f.sub = K.Lines(f, 52, 168)
-  f.main = K.Button(f, "Erster", nil, 26, "plain", function() Set("main", f.entry.name) end)
-  f.backup = K.Button(f, "Ersatz", nil, 26, "plain", function() Set("backup", f.entry.name) end)
+  f.main = K.Button(f, L"Erster", nil, 26, "plain", function() Set("main", f.entry.name) end)
+  f.backup = K.Button(f, L"Ersatz", nil, 26, "plain", function() Set("backup", f.entry.name) end)
   f.backup:SetPoint("RIGHT", -10, 0)
   f.main:SetPoint("RIGHT", f.backup, "LEFT", -6, 0)
   return f
@@ -34,16 +35,16 @@ NS.pages.enchant = {
   build = function(page)
     local title = K.Text(page, 15, "text", true)
     title:SetPoint("TOPLEFT", 2, -8)
-    title:SetText("Entzauberer wählen")
+    title:SetText(L"Entzauberer wählen")
     local sub = K.Text(page, 12, "muted")
     sub:SetPoint("TOPLEFT", 2, -32)
     sub:SetWidth(W - 4)
-    sub:SetText("Fehlt der Erste, bekommt der Ersatz die Items.")
+    sub:SetText(L"Fehlt der Erste, bekommt der Ersatz die Items.")
     page.raid = K.Button(page, "Raid", 70, 34, "accent", function() source = "raid"; NS.Render() end)
     page.raid:SetPoint("TOPLEFT", 0, -56)
-    page.guild = K.Button(page, "Gilde", 70, 34, "plain", function() source = "guild"; NS.Render() end)
+    page.guild = K.Button(page, L"Gilde", 70, 34, "plain", function() source = "guild"; NS.Render() end)
     page.guild:SetPoint("TOPLEFT", 76, -56)
-    page.search = K.Input(page, W - 152, 34, "Name suchen")
+    page.search = K.Input(page, W - 152, 34, L"Name suchen")
     page.search:SetPoint("TOPRIGHT", 0, -56)
     page.search:OnChange(function() page.scroll:To(0); NS.Render() end)
     page.scroll = K.Scroll(page, W)
@@ -52,7 +53,7 @@ NS.pages.enchant = {
     page.rows = K.Pool(function() return Row(page.scroll.child) end)
     page.empty = K.Text(page, 13, "muted")
     page.empty:SetPoint("CENTER", 0, 10)
-    K.Button(page, "Fertig", W, 38, "gold", function() NS.Open("more") end):SetPoint("BOTTOMLEFT", 0, 12)
+    K.Button(page, L"Fertig", W, 38, "gold", function() NS.Open("more") end):SetPoint("BOTTOMLEFT", 0, 12)
   end,
   open = function() source = IsInGroup() and "raid" or "guild" end,
   render = function(page)
@@ -64,7 +65,7 @@ NS.pages.enchant = {
     for _, slot in ipairs({ "main", "backup" }) do
       local name = chosen[slot]
       if name then
-        local found = { name = name, info = "nicht in der Liste" }
+        local found = { name = name, info = L"nicht in der Liste" }
         for _, e in ipairs(all) do if e.name == name then found = e end end
         list[#list + 1] = found
       end
@@ -87,7 +88,7 @@ NS.pages.enchant = {
       row.backup:Style(e.name == chosen.backup and "accent" or "plain")
     end
     page.rows:Trim(#list)
-    page.empty:SetText(source == "raid" and "Du bist in keiner Gruppe." or "Niemand gefunden.")
+    page.empty:SetText(source == "raid" and L"Du bist in keiner Gruppe." or L"Niemand gefunden.")
     page.empty:SetShown(#list == 0)
     page.scroll:Fit(#list * 54 - 6)
   end,

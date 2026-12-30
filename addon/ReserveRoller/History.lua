@@ -3,6 +3,7 @@
 -- Eintrag: key, id, link, q, t, res = { Reservierer }, src = Boss, done = Zeit, winner, class, how, roll
 -- how: "auto" (Wurf oder einziger Reservierer), "ms", "os", "enchant", "hand"
 local _, NS = ...
+local L = NS.L
 local LR = LootReserve
 local SAME_RAID, KEEP, MATCH = 4 * 3600, 20, 10
 
@@ -22,7 +23,7 @@ function NS.History()
   return list
 end
 
-function NS.NewTestRaid() NS.testRaid = { iname = "Testlauf", t = time(), last = time(), items = {}, test = true } end
+function NS.NewTestRaid() NS.testRaid = { iname = L"Testlauf", t = time(), last = time(), items = {}, test = true } end
 
 local function Raid()
   if NS.test then return NS.testRaid end

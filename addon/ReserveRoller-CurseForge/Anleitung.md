@@ -3,12 +3,12 @@
 | Feld | Eintragen |
 |---|---|
 | Name | Reserve Roller |
-| Kurzbeschreibung | Rolls for your LootReserve reservers, announces it to the raid and hands out the loot via master loot. German interface. |
+| Kurzbeschreibung | Rolls for your LootReserve reservers, announces it to the raid and hands out the loot via master loot. English and German. |
 | Beschreibung | Inhalt von `Beschreibung.md` (Eingabe auf Markdown stellen) |
 | Logo | `Logo.png` |
 | Lizenz | MIT |
 | Datei | `ReserveRoller.zip` |
-| Anzeigename der Datei | Reserve Roller 2.6.0 |
+| Anzeigename der Datei | Reserve Roller 2.7.0 |
 | Changelog | Inhalt von `Changelog.md` |
 | Art der Veröffentlichung | Beta |
 | Spielversion | 1.60.1 (das ist WoW: Forever, Interface 16001) |

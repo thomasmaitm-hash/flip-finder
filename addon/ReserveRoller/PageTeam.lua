@@ -1,5 +1,6 @@
 -- Reserve Roller, Seite "Team": die Leute auswählen, mit denen die Bonusliste abgeglichen wird.
 local _, NS = ...
+local L = NS.L
 local LR = LootReserve
 local K = NS.K
 local W = NS.PAGE_W
@@ -104,7 +105,7 @@ NS.pages.team = {
     page.tabs = {}
     local w = (W - 6) / #TABS
     for i, t in ipairs(TABS) do
-      local b = K.Button(seg, t[2], w, 30, "plain", function()
+      local b = K.Button(seg, L(t[2]), w, 30, "plain", function()
         tab = t[1]
         page.scroll:To(0)
         RequestData()
@@ -113,7 +114,7 @@ NS.pages.team = {
       b:SetPoint("LEFT", 3 + (i - 1) * w, 0)
       page.tabs[t[1]] = b
     end
-    page.search = K.Input(page, W, 34, "Name suchen")
+    page.search = K.Input(page, W, 34, L"Name suchen")
     page.search:SetPoint("TOPLEFT", 0, -48)
     page.search:OnChange(function() page.scroll:To(0); NS.Render() end)
     page.scroll = K.Scroll(page, W)
@@ -141,7 +142,7 @@ NS.pages.team = {
     for _ in pairs(NS.BonusDB().trusted) do chosen = chosen + 1 end
     for _, t in ipairs(TABS) do
       local b = page.tabs[t[1]]
-      b:Label(t[2] .. (t[1] == "trusted" and chosen > 0 and " " .. chosen or ""))
+      b:Label(L(t[2]) .. (t[1] == "trusted" and chosen > 0 and " " .. chosen or ""))
       b:Style(tab == t[1] and "plain" or "tab")
     end
     local search = page.search:Value()
@@ -150,7 +151,7 @@ NS.pages.team = {
     for i = total, MAX_ROWS + 1, -1 do list[i] = nil end
     local exact = search == ""
     for _, e in ipairs(list) do if e.name:lower() == search:lower() then exact = true end end
-    if not exact then list[#list + 1] = { name = search, info = "nicht in der Liste", typed = true, online = true } end
+    if not exact then list[#list + 1] = { name = search, info = L"nicht in der Liste", typed = true, online = true } end
     for i, e in ipairs(list) do
       local row = page.rows:Get(i)
       row.entry = e
@@ -165,16 +166,16 @@ NS.pages.team = {
       row.head:Color(color)
       local info = e.info
       if not e.typed and tab ~= "trusted" then info = (info and info .. "  ·  " or "") .. (offline and "offline" or "online") end
-      row.sub:SetText(info or "Bonusliste wird abgeglichen")
-      row.button:Label(e.trusted and "Dabei" or "Eintragen")
+      row.sub:SetText(info or L"Bonusliste wird abgeglichen")
+      row.button:Label(e.trusted and L"Dabei" or L"Eintragen")
       row.button:Style(e.trusted and "accent" or "plain")
       row.button:Check(e.trusted)
     end
     page.rows:Trim(#list)
-    page.empty:SetText(EMPTY[tab])
+    page.empty:SetText(L(EMPTY[tab]))
     page.empty:SetShown(#list == 0)
     page.scroll:Fit(#list * 54 - 6)
-    page.note:SetText(total > MAX_ROWS and ("%d von %d angezeigt, nutze die Suche."):format(MAX_ROWS, total)
-      or "Wähle nur eure Plündermeister aus. Sie müssen dich ebenfalls eintragen.")
+    page.note:SetText(total > MAX_ROWS and (L"%d von %d angezeigt, nutze die Suche."):format(MAX_ROWS, total)
+      or L"Wähle nur eure Plündermeister aus. Sie müssen dich ebenfalls eintragen.")
   end,
 }
