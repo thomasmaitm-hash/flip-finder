@@ -549,7 +549,7 @@ end
 function D_.variant(d)
   local fl = FF.Flip(d.id, 1, nil, d.x)
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(d.x), { "Verkaufen für", M(fl.target) }, FF.FeeLine(fl.target), { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(d.x), { "Verkaufen für (geschätzt)", M(fl.target) }, FF.FeeLine(fl.target), { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
   setBox(fl.risky and "Riskant" or "Grün mit Zusatz", (fl.risky and "Der Marktwert liegt weit unter dem üblichen Preis. " or "") .. "Die Verkaufszahlen gelten für alle Varianten zusammen. Genau diese verkauft sich seltener.", not fl.risky and "info" or nil)
   setButton(1, atAH and "Im Auktionshaus suchen" or "Nur im Auktionshaus möglich", function()
     local name = itemName(d.id)
@@ -560,14 +560,14 @@ function D_.flips(d, x)
   if d.no then D_.variant(d) return end
   local fl = FF.Flip(d.id, db.way, live and live.offers[1] and live.offers[1][1], d.green and x)
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { "Verkaufen für", M(fl.target) }, FF.FeeLine(fl.target, db.way == 3 and 0.15, qty()), FF.GainLine(fl, qty()) })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { (db.way ~= 1 or x and x.nextAt) and "Verkaufen für" or "Verkaufen für (geschätzt)", M(fl.target) }, FF.FeeLine(fl.target, db.way == 3 and 0.15, qty()), FF.GainLine(fl, qty()) })
   if fl.risky then setBox("Riskant", fl.why) else
     local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
   end
-  if live and x and x.wall and db.way == 1 and FF.SellAt(x) == x.wall then
-    local n = 0
-    for _, o in ipairs(live.offers) do if o[1] <= x.wall + 1 then n = n + o[2] end end
-    setBox("Viel billige Ware", "Bis " .. M(x.wall + 1) .. " liegen " .. n .. " Stück im Auktionshaus. Teurer wirst du deine erst los, wenn die weg sind.", fl.profit <= 0 and "bad" or "info")
+  if live and live.offers[1] and x and x.nextAt and db.way == 1 and fl.target == x.next and fl.target < live.offers[1][1] then
+    setBox("Kein Gewinn möglich", "Darüber liegt gleich das nächste billige Angebot. Du müsstest zu viel aufkaufen, um teurer zu verkaufen.", "bad")
+  elseif live and x and x.nextAt and db.way == 1 and not fl.risky and fl.target == x.next and qty() <= math.max(1, tip or 1) then
+    for _, o in ipairs(live.offers) do if o[1] == fl.target + 1 then setBox("So entsteht der Preis", "Nach deinem Kauf kostet das nächste Angebot " .. M(o[1]) .. ". Du bietest 1 Kupfer weniger.", "good") break end end
   elseif live and not fl.risky then
     local n, good = qty(), 0
     for _, o in ipairs(live.offers) do if o[1] > fl.max then break end good = good + o[2] end
@@ -883,28 +883,35 @@ function FF.SetKey()
 end
 
 -- Angebote anderer Spieler, billigste zuerst: { {preis, menge, auktion}, ... }
+-- Fremde Angebote eines Items, billigste zuerst. add bekommt auch die eigenen
+function FF.ReadOffers(isCommodity, id, key, add)
+  local t = {}
+  if isCommodity then
+    for i = 1, AH.GetNumCommoditySearchResults(id) do
+      local r = AH.GetCommoditySearchResultInfo(id, i)
+      if r and add then add(r.unitPrice, r.quantity, r.numOwnerItems) end
+      if r and r.quantity > r.numOwnerItems then t[#t + 1] = { r.unitPrice, r.quantity - r.numOwnerItems, r.auctionID } end
+    end
+  else
+    for i = 1, AH.GetNumItemSearchResults(key) do
+      local r = AH.GetItemSearchResultInfo(key, i)
+      local own = r and (r.containsOwnerItem or r.containsAccountItem)
+      if r and r.buyoutAmount and add then add(r.buyoutAmount, r.quantity, own and r.quantity or 0) end
+      if r and r.buyoutAmount and not own then t[#t + 1] = { r.buyoutAmount, r.quantity, r.auctionID } end
+    end
+    table.sort(t, function(a, b) return a[1] < b[1] end)
+  end
+  return t
+end
 local function readResults(isCommodity)
-  local t, list, at = {}, {}, {}
+  local list, at = {}, {}
   -- für die Liste der Angebote: gleiche Preise zusammen, eigene Ware mitgezählt
   local function add(price, n, own)
     local e = at[price]
     if not e then e = { price, 0, 0 }; at[price] = e; list[#list + 1] = e end
     e[2], e[3] = e[2] + n, e[3] + own
   end
-  if isCommodity then
-    for i = 1, AH.GetNumCommoditySearchResults(sel.id) do
-      local r = AH.GetCommoditySearchResultInfo(sel.id, i)
-      if r then add(r.unitPrice, r.quantity, r.numOwnerItems) end
-      if r and r.quantity > r.numOwnerItems then t[#t + 1] = { r.unitPrice, r.quantity - r.numOwnerItems, r.auctionID } end
-    end
-  else
-    for i = 1, AH.GetNumItemSearchResults(sel.itemKey) do
-      local r = AH.GetItemSearchResultInfo(sel.itemKey, i)
-      if r and r.buyoutAmount then add(r.buyoutAmount, r.quantity, (r.containsOwnerItem or r.containsAccountItem) and r.quantity or 0) end
-      if r and r.buyoutAmount and not r.containsOwnerItem and not r.containsAccountItem then t[#t + 1] = { r.buyoutAmount, r.quantity, r.auctionID } end
-    end
-    table.sort(t, function(a, b) return a[1] < b[1] end)
-  end
+  local t = FF.ReadOffers(isCommodity, sel.id, sel.itemKey, add)
   table.sort(list, function(a, b) return a[1] < b[1] end)
   local full; if isCommodity then full = AH.HasFullCommoditySearchResults and AH.HasFullCommoditySearchResults(sel.id) else full = AH.HasFullItemSearchResults and AH.HasFullItemSearchResults(sel.itemKey) end
   live = { commodity = isCommodity, offers = t, all = list, part = full == false }
@@ -914,9 +921,9 @@ local function readResults(isCommodity)
     -- Preise aus dem Blackwater-AH gehören nicht zum eigenen Haus
     if not atNeutral and x then x.minp = t[1][1] elseif atNeutral and FF.neutral[sel.id] then FF.neutral[sel.id].minp = t[1][1] end
   end
-  if sel.green and x and t[1] then x.minp = t[1][1] end
+  if sel.green and x then if t[1] then x.minp = t[1][1] end FF.Depth(x, t, true, GetTime()); FF.depth[sel.key] = x end
   if x and plain and x.sold and not atNeutral then
-    x.wall = FF.Wall(t, x.sold); x.wallAt = GetTime()
+    x.wall = FF.Wall(t, x.sold); x.wallAt = GetTime(); FF.Depth(x, t, false, GetTime())
     local c = tab == "tips" and sel.tip
     if c and x.wall and c.why ~= "Feiertag" and c.target > x.wall then c.target = x.wall; c.max = math.min(c.max, math.floor(FF.Net(x.wall) / 1.15)); c.gain = FF.Net(x.wall) - c.buy end
   end
@@ -1043,16 +1050,62 @@ function FF.GreenRow(kind, v)
   local k = v.key
   return { key = kind .. "g" .. k.itemID .. ":" .. (k.itemLevel or 0) .. ":" .. k.itemSuffix, id = k.itemID, name = v.name, icon = v.icon, itemKey = k, found = true, green = true, x = v.x }
 end
+-- Angebote der Flips im Hintergrund prüfen, damit schon in der Liste echte Verkaufspreise stehen
+FF.depth = {}
+function FF.Probe()
+  if FF.probing then return end
+  FF.probing = true
+  C_Timer.After(1, function()
+    FF.probing = nil
+    if not atAH or atNeutral or not db.autoscan or tab ~= "flips" or db.way ~= 1 or not f:IsShown() then FF.probe = nil return end
+    local p, now = FF.probe, GetTime()
+    if p and now - p.at < 5 then FF.Probe() return end
+    FF.probe = nil
+    if FF.Busy() or FF.find or not AH.IsThrottledMessageSystemReady() then FF.Probe() return end
+    local d = table.remove(FF.queue or {}, 1)
+    if not d then return end
+    local key = d.itemKey or FF.KeyOf(d.id)
+    if key and AH.GetItemKeyInfo(key) and not d.x.nextAt then
+      FF.probe = { d = d, key = key, at = now }
+      AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false)
+    end
+    FF.Probe()
+  end)
+end
+function FF.Checked(d, x, check, queue)
+  if db.way ~= 1 then return end
+  if x.nextAt then return end
+  d.guess, d.cc = true, GREY
+  if d.sub then d.sub = d.sub .. ", geschätzt" else d.sub, d.subc = "geschätzt", GREY end
+  if check then queue[#queue + 1] = { key = d.key, id = d.id, x = x, itemKey = d.itemKey, green = d.green, score = d.score } end
+end
+function FF.ProbeRead(isCommodity, id, key)
+  local p = FF.probe
+  if not p or p.key.itemID ~= id then return end
+  if key and ((key.itemSuffix or 0) ~= (p.key.itemSuffix or 0) or p.d.green and (key.itemLevel or 0) ~= (p.key.itemLevel or 0)) then return end
+  FF.probe = nil
+  local d = p.d
+  local t = FF.ReadOffers(isCommodity, id, key or p.key)
+  if t[1] then d.x.minp = t[1][1] end
+  FF.Depth(d.x, t, d.green, GetTime())
+  if d.green then FF.depth[d.key] = d.x end
+  FF.probed = (FF.probed or 0) + 1
+  -- nicht nach jedem Item neu zeichnen, sonst springt die Liste
+  if tab == "flips" and not FF.Busy() and (FF.probed % 5 == 0 or #FF.queue == 0) then refresh(sel == nil) end
+end
 function build.flips(match)
+  local queue, check = {}, atAH and not atNeutral and db.autoscan and db.way == 1
   local s = FF.FSORT[db.fsort] or FF.FSORT[1]
   local from, budget, now = db.way == 2 and FF.neutral or FF.items, BUDGET[db.budget], GetTime()
   for id in pairs(from) do
     if not (done["f" .. id] and now - done["f" .. id] < 900) then
       local fl = FF.Flip(id, db.way)
-      if fl and fl.profit >= 500 and fl.buy <= fl.max and (budget == 0 or fl.buy <= budget) and (db.risk or not fl.risky) and match(id) then
+      local good = fl and fl.profit >= 500 and fl.buy <= fl.max
+      if fl and (good or sel and sel.key == "f" .. id) and (budget == 0 or fl.buy <= budget) and (db.risk or not fl.risky) and match(id) then
         local note = FF.Note(id)
         fl.each = fl.sold
-        data[#data + 1] = { key = "f" .. id, id = id, score = s[3](fl), c1 = M(fl.max), c2 = s[4] and s[4](fl) or M(fl.profit), cc = fl.risky and GREY or GOLD, sub = fl.risky and "riskant" or note, subc = fl.risky and RED or PEACH }
+        data[#data + 1] = { key = "f" .. id, id = id, score = s[3](fl), c1 = M(fl.max), c2 = s[4] and s[4](fl) or M(fl.profit), cc = fl.risky and GREY or GOLD, sub = not good and "lohnt sich nicht" or fl.risky and "riskant" or note, subc = (fl.risky or not good) and RED or PEACH }
+        FF.Checked(data[#data], from[id], check, queue)
       end
     end
   end
@@ -1061,11 +1114,13 @@ function build.flips(match)
   local function green(v, d, each)
     local fl = FF.Flip(v.id, 1, nil, v.x)
     if done[d.key] and now - done[d.key] < 900 then return end
-    if fl and fl.profit >= 300 and fl.profit <= fl.buy * 3 and fl.buy <= fl.max and (budget == 0 or fl.buy <= budget) and match(v.id, nameOf(d)) then
+    local good = fl and fl.profit >= 300 and fl.profit <= fl.buy * 3 and fl.buy <= fl.max
+    if fl and (good or sel and sel.key == d.key) and (budget == 0 or fl.buy <= budget) and match(v.id, nameOf(d)) then
       fl.each = each
       d.score = s[3](fl); d.c1 = M(fl.max); d.c2 = s[4] and s[4](fl) or M(fl.profit); d.cc = fl.risky and GREY or GOLD
-      d.sub = fl.risky and "riskant, grün mit Zusatz" or "grün mit Zusatz"; d.subc = fl.risky and RED or GREEN
+      d.sub = not good and "lohnt sich nicht" or fl.risky and "riskant, grün mit Zusatz" or "grün mit Zusatz"; d.subc = (fl.risky or not good) and RED or GREEN
       data[#data + 1] = d
+      if d.itemKey then FF.Checked(d, d.x, check, queue) else d.guess, d.cc = true, GREY; d.sub = d.sub .. ", geschätzt" end
     end
   end
   if db.greens and db.way == 1 and FF.greens then
@@ -1075,7 +1130,16 @@ function build.flips(match)
       green(v, { key = "f" .. v.id .. ":" .. v.no, id = v.id, no = v.no, link = v.link, x = v.x }, v.each)
     end
   end
-  table.sort(data, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
+  -- geprüfte zuerst, alles andere ist nur geschätzt
+  local function order(a, b)
+    if (a.guess or false) ~= (b.guess or false) then return not a.guess end
+    if a.score == b.score then return a.key < b.key end
+    return a.score > b.score
+  end
+  table.sort(data, order); table.sort(queue, order)
+  while #queue > 40 do table.remove(queue) end
+  FF.queue = queue
+  if #queue > 0 then FF.Probe() end
   return "Item", "Kaufen bis", s[2]
 end
 -- Freie Suche im ganzen Auktionshaus. FF.find = { q, rows, busy }; jede Variante eines Items ist eine eigene Zeile
@@ -1338,6 +1402,8 @@ refresh = function(first)
   ph:SetText(tab == "buy" and "Alles im AH suchen" or "Item suchen")
   if tab == "buy" and FF.find then foot:SetText(FF.find.busy and "Sucht nach „" .. FF.find.q .. "“ …" or #data == 0 and "Nichts im Angebot für „" .. FF.find.q .. "“." or #data .. " Treffer für „" .. FF.find.q .. "“" .. (#data > ROWS and ", weiter mit dem Mausrad" or ""))
   elseif tab == "buy" and q ~= "" then foot:SetText("Eingabetaste drücken, um das ganze Auktionshaus zu durchsuchen.") end
+  if tab == "flips" and FF.queue and #FF.queue > 0 and #data <= ROWS then foot:SetText("Prüft die Angebote, noch " .. #FF.queue .. " …")
+  elseif tab == "flips" and FF.queue and #FF.queue > 0 then foot:SetText((offset + 1) .. " bis " .. math.min(#data, offset + ROWS) .. " von " .. #data .. ", prüft noch " .. #FF.queue .. " Angebote …") end
   if tab == "tips" and #data > 0 then foot:SetText("Einsatz " .. M(FF.tipCost) .. ", möglicher Gewinn " .. M(FF.tipGain)) end
   if tab == "vendor" and q == "" then
     if db.vmode == 2 then if not next(db.merchant) then foot:SetText("Öffne einmal einen Händler, dann merkt sich das Addon seine Preise.") end
@@ -1473,7 +1539,8 @@ function FF.LoopScan(wait)
   local id = FF.loopId
   C_Timer.After(wait or 20, function()
     if id ~= FF.loopId or not atAH or not db.autoscan then return end
-    if scan or stage or FF.find or not f:IsShown() then FF.LoopScan(5) else startScan("loop") end
+    local held = tab == "flips" and FF.queue and #FF.queue > 0 and (FF.waited or 0) < 12
+    if scan or stage or FF.find or not f:IsShown() or held then FF.waited = (FF.waited or 0) + (held and 1 or 0); FF.LoopScan(5) else FF.waited = 0; startScan("loop") end
   end)
 end
 -- Grüne mit Zusatz aus dem Scan. Erst grob über den Verkaufsschnitt aussieben, dann in kleinen Schritten die Namen auflösen.
@@ -1496,6 +1563,8 @@ function FF.FindGreens(list)
       if info and info.itemName then v, known = FF.Variant(r.key.itemID, "item:" .. r.key.itemID .. ":" .. r.key.itemSuffix, info.itemName) end
       if known then
         v.minp, v.qty, v.target = r.minp, r.qty, v.safe
+        local o = FF.depth["fg" .. r.key.itemID .. ":" .. (r.key.itemLevel or 0) .. ":" .. r.key.itemSuffix]
+        if o and o.nextAt and o.seen == r.minp and GetTime() - o.nextAt < 900 then v.next, v.nextAt, v.seen, v.minp = o.next, o.nextAt, o.seen, o.minp end
         out[#out + 1] = { id = r.key.itemID, key = r.key, x = v, name = info.itemName, icon = info.iconFileID }
       else again[#again + 1] = r end
     end
@@ -1540,6 +1609,7 @@ end
 function FF.SendBrowse(q)
   send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = q, sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
 end
+function FF.Busy() return scan ~= nil or stage ~= nil or pending ~= nil end
 function FF.StopScan() scan = nil; if db.autoscan and atAH then FF.LoopScan() end end
 function FF.ScanText() return scan and (scan.loop and "Dauer-Scan läuft" or scan.n .. " Items …") or db.autoscan and FF.armed and atAH and "Dauer-Scan an" or "AH scannen" end
 local function scanStop() if scan then scan = nil; refresh() end end
@@ -1819,7 +1889,7 @@ function E.AUCTION_HOUSE_SHOW()
   end
 end
 function E.PLAYER_REGEN_ENABLED() FF.SetKey() end
-function E.AUCTION_HOUSE_CLOSED() atAH = false; FF.armed, FF.greens, FF.scanned, FF.loopId = nil, nil, nil, (FF.loopId or 0) + 1; FF.showOffers = false; FF.tour, FF.tourText = nil, nil; FF.find = nil; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
+function E.AUCTION_HOUSE_CLOSED() atAH = false; FF.queue, FF.probe, FF.depth = nil, nil, {}; FF.armed, FF.greens, FF.scanned, FF.loopId = nil, nil, nil, (FF.loopId or 0) + 1; FF.showOffers = false; FF.tour, FF.tourText = nil, nil; FF.find = nil; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
 function E.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() if scan then scanStep(AH.GetBrowseResults()) elseif FF.find and FF.find.busy then FF.Found(AH.GetBrowseResults(), true) end end
 function E.AUCTION_HOUSE_BROWSE_RESULTS_ADDED(r) if scan then scanStep(r) elseif FF.find and FF.find.busy then FF.Found(r) end end
 function E.AUCTION_HOUSE_BROWSE_FAILURE() if scan then say("Der Scan wurde abgebrochen. Versuche es gleich noch einmal."); scanStop() end end
@@ -1841,11 +1911,11 @@ function E.OWNED_AUCTIONS_UPDATED()
   if (tab == "sell" or tab == "tour") and not stage then refresh() end
 end
 function E.AUCTION_CANCELED() FF.QueryOwned() end
-function E.COMMODITY_SEARCH_RESULTS_UPDATED(id) if sel and id == sel.id and sel.itemKey and not stage then readResults(true) end end
+function E.COMMODITY_SEARCH_RESULTS_UPDATED(id) FF.ProbeRead(true, id); if sel and id == sel.id and sel.itemKey and not stage then readResults(true) end end
 function E.ITEM_KEY_ITEM_INFO_RECEIVED()
   if FF.greens and (tab == "flips" or tab == "vendor") and not FF.nameWait then FF.nameWait = true; C_Timer.After(0.5, function() FF.nameWait = nil; render() end) end
   if FF.find and not FF.find.wait and tab == "buy" and not stage then FF.find.wait = true; C_Timer.After(0.3, function() if FF.find then FF.find.wait = nil; if tab == "buy" and not stage then refresh() end end end) end end
-function E.ITEM_SEARCH_RESULTS_UPDATED(key) if sel and key.itemID == sel.id and (not sel.found or (key.itemSuffix or 0) == (sel.itemKey.itemSuffix or 0) and (key.itemLevel or 0) == (sel.itemKey.itemLevel or 0)) and sel.itemKey and not stage then sel.itemKey = key; readResults(false) end end
+function E.ITEM_SEARCH_RESULTS_UPDATED(key) FF.ProbeRead(false, key.itemID, key); if sel and key.itemID == sel.id and (not sel.found or (key.itemSuffix or 0) == (sel.itemKey.itemSuffix or 0) and (key.itemLevel or 0) == (sel.itemKey.itemLevel or 0)) and sel.itemKey and not stage then sel.itemKey = key; readResults(false) end end
 function E.COMMODITY_PRICE_UPDATED(_, total)
   if not stage or not stage.quote or stage.sent then return end
   stage.total = total

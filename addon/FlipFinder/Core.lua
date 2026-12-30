@@ -79,6 +79,9 @@ function FF.Merge(items, prices, now)
     local p = prices[id]
     if p then x.base = x.base or x.mkt; x.minp = p; x.mkt = math.max(x.base, p) end
     if x.wall and now - (x.wallAt or 0) > 900 then x.wall = nil end
+    -- neuer Preis oder zu alt: die Angebote müssen neu geprüft werden
+    if x.nextAt and (p and p ~= x.seen or now - x.nextAt > 900) then x.next, x.nextAt = nil, nil end
+    x.seen = p or x.seen
   end
 end
 function FF.Stand()
@@ -110,6 +113,24 @@ function FF.Wall(offers, sold)
   local n = 0
   for _, o in ipairs(offers) do n = n + o[2]; if n > free then return math.max(1, o[1] - 1) end end
 end
+-- Verkaufspreis beim Flippen: alles unter einer Preislücke kaufen und das nächste Angebot um 1 Kupfer unterbieten.
+-- Der Einkauf darf höchstens ein Zehntel eines Tagesverkaufs sein. Gibt es keine solche Lücke, bleibt nur, das billigste Angebot zu unterbieten.
+function FF.Next(offers, sold, cap)
+  if not offers[1] then return 1 end
+  local free, best, n = math.max(1, math.floor(sold / 10)), math.max(1, offers[1][1] - 1), 0
+  for i, o in ipairs(offers) do
+    n = n + o[2]
+    if n > free then break end
+    local nxt = offers[i + 1]
+    local sell = nxt and math.min(cap, nxt[1] - 1) or cap
+    if o[1] <= math.floor(FF.Net(sell) / 1.15) then best = math.max(best, sell) end
+  end
+  return best
+end
+function FF.Depth(x, offers, own, now)
+  x.next, x.nextAt = FF.Next(offers, x.sold, own and x.target or FF.SellAt(x)), now
+  x.seen = x.seen or offers[1] and offers[1][1]
+end
 -- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
 function FF.Flip(id, way, minp, own)
   local from, to = way == 2 and FF.neutral or FF.items, way == 3 and FF.neutral or FF.items
@@ -117,6 +138,7 @@ function FF.Flip(id, way, minp, own)
   if not b or not x or x.sold < 1 then return nil end
   -- in einem fremden Haus höchstens das dort günstigste Angebot ansetzen
   local target = own and x.target or from == to and FF.SellAt(x) or math.min(x.target, x.minp)
+  if x.next and (own or from == to) then target = math.min(target, x.next) end
   local income = FF.Net(target, way == 3 and 0.15 or FF.CUT)
   minp = minp or b.minp
   if not minp then return nil end
