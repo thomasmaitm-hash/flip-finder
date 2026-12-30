@@ -303,6 +303,7 @@ local inp = CreateFrame("Frame", nil, info); inp:SetSize(284, 54); inp:SetPoint(
 local priceBox, qtyBox = input(inp, 112, 34), input(inp, 64, 34); qtyBox:SetNumeric(true); qtyBox:SetMaxLetters(5)
 local inpOn, tip, minus, plus, hint = false, nil, nil, nil, nil
 local pL, qL, tL = text(inp, 12, GREY), text(inp, 12, GREY), text(inp, 12, GREY)
+FF.need = text(inp, 12, WHITE, "RIGHT"); FF.need:SetPoint("TOPRIGHT", 0, 0)
 pL:SetText("Preis pro Stück"); qL:SetText("Anzahl"); tL:SetText("Laufzeit")
 pL:SetPoint("TOPLEFT", 0, 0); priceBox:SetPoint("BOTTOMLEFT", 0, 0)
 local durBtn = flat(inp, 92, 34, 13, { 0.055, 0.063, 0.075 }, WHITE, function() db.dur = db.dur % 3 + 1; stage = nil; detail() end); durBtn:SetPoint("BOTTOMRIGHT", 0, 0); tL:SetPoint("TOPLEFT", durBtn, "TOPLEFT", 0, 20)
@@ -317,7 +318,7 @@ end
 local yPos
 local function lineAt(i, l, r, c, lc)
   local x = kv[i]; x:SetShown(l ~= nil)
-  if l then x:ClearAllPoints(); x:SetPoint("TOPLEFT", 22, yPos); yPos = yPos - 30; x.l:SetText(l); x.r:SetText(r or ""); color(x.r, c or WHITE); color(x.l, lc or SOFT); x.l:SetWidth(r and 170 or 284) end
+  if l then x:ClearAllPoints(); x:SetPoint("TOPLEFT", 22, yPos); yPos = yPos - (FF.step or 30); x.l:SetText(l); x.r:SetText(r or ""); color(x.r, c or WHITE); color(x.l, lc or SOFT); x.l:SetWidth(r and 170 or 284) end
 end
 local function setLines(t) for i = 1, #kv do local l = t[i] or {}; lineAt(i, l[1], l[2], l[3], l[4]) end end
 local function setBox(titel, body, kind)
@@ -390,7 +391,9 @@ body = function()
     capR:SetText(tall and "heute, dann 3 Tage Prognose" or ("%+.0f %%"):format(ch):gsub("%-", "−"))
   end
   yPos = -86 - height - 26
+  FF.need:SetText(""); FF.step = (tab == "flips" or tab == "sell") and 25 or 30
   D_[tab](d, x)
+  FF.step = nil
 end
 -- Text der Herstellungskosten oder nil, dazu ob Selbermachen billiger als Kaufen ist
 function FF.MakeText(id, x)
@@ -411,6 +414,12 @@ local function noteBox(d, x, selling)
   else setBox(dir[2] < 0 and "Warten kann sich lohnen" or "Besser heute kaufen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good") end
 end
 
+-- Was das Auktionshaus beim Verkauf behält, dazu die Summe für die gewählte Menge
+function FF.FeeLine(target, cut, n)
+  cut = cut or FF.CUT
+  local fee = target - FF.Net(target, cut)
+  return { n and n > 1 and "AH-Gebühr" or ("AH-Gebühr (%d %%)"):format(cut * 100 + 0.5), M(fee) .. (n and n > 1 and " (" .. n .. "x: " .. M(fee * n) .. ")" or "") }
+end
 -- Mengenfeld zum Kaufen; immer da, auch solange der Preis noch geladen wird
 function FF.ShowQty()
   inpOn = true; priceBox:Hide(); pL:Hide(); durBtn:Hide(); tL:Hide(); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 38, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 0, 0); buyInputs(true)
@@ -460,7 +469,7 @@ end
 function D_.variant(d)
   local fl = FF.Flip(d.id, 1, nil, d.x)
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(d.x), { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(d.x), { "Verkaufen für", M(fl.target) }, FF.FeeLine(fl.target), { "Gewinn nach Gebühr", M(fl.profit), GOLD } })
   setBox(fl.risky and "Riskant" or "Grün mit Zusatz", (fl.risky and "Der Marktwert liegt weit unter dem üblichen Preis. " or "") .. "Die Verkaufszahlen gelten für alle Varianten zusammen. Genau diese verkauft sich seltener.", not fl.risky and "info" or nil)
   setButton(1, atAH and "Im Auktionshaus suchen" or "Nur im Auktionshaus möglich", function()
     local name = itemName(d.id)
@@ -471,7 +480,7 @@ function D_.flips(d, x)
   if d.no then D_.variant(d) return end
   local fl = FF.Flip(d.id, db.way, live and live.offers[1] and live.offers[1][1])
   if not fl then return end
-  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { "Verkaufen für", M(fl.target) }, { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
+  setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { "Verkaufen für", M(fl.target) }, FF.FeeLine(fl.target, db.way == 3 and 0.15, qty()), { "Gewinn nach Gebühr", M(fl.profit), fl.profit > 0 and GOLD or RED } })
   if fl.risky then setBox("Riskant", fl.why) else
     local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
   end
@@ -482,6 +491,8 @@ function D_.flips(d, x)
     elseif n > fl.sold then setBox("Das dauert beim Verkaufen", "Davon werden nur etwa " .. fl.sold .. " Stück am Tag verkauft.") end
   end
   buyButton(d, fl.max); listButton(2, d)
+  -- so viel Gold braucht die gewählte Menge, wenn jedes Stück den Höchstpreis kostet
+  FF.need:SetText("Höchstens nötig: " .. M(fl.max * qty()))
 end
 function D_.found(d)
   local x = d.x
@@ -528,6 +539,7 @@ function D_.sell(d, x)
     t[2] = { "Du hast bezahlt", M(paid) }
     if price then local g = FF.Net(price) - paid; t[3] = { "Gewinn pro Stück", M(g), g < 0 and RED or WHITE }; t[4] = { "Gewinn für " .. n .. " Stück", M(g * n), g < 0 and RED or GOLD } end
   else t[2] = { "Üblicher Preis", x and M(x.target) or "–" }; if price then t[3] = { "Du bekommst für " .. n .. " Stück", M(FF.Net(price) * n), GOLD } end end
+  if price then table.insert(t, 3, FF.FeeLine(price, nil, n)) end
   setLines(t)
   if x and o and o[1] < x.target * 0.7 and x.dir ~= 1 and x.dir ~= 2 then setBox("Preis ist gerade niedrig", "Üblich sind " .. M(x.target) .. ". Warten kann sich lohnen.") else noteBox(d, x, true) end
   if not atAH or not live then openAH() else
