@@ -16,7 +16,6 @@ local SELF = {
   { name = "Ohne Reserve", max = 100, color = "amber", how = "hand" },
 }
 
-local WARN = 5 -- Sekunden vor Schluss noch einmal ansagen
 local active  -- { key, id, link, time, limit, left, over, rolls = { { player, roll, spec, late }, ... } }
 local giving  -- { key, player, roll }
 
@@ -55,7 +54,6 @@ local function Tick(round)
       round.left, round.over = nil, true
       NS.Say(round.link .. ": Zeit ist um, " .. Leaders(round), round.allowed and "roll" or "free")
     else
-      if round.left == WARN and round.limit > 2 * WARN then NS.Say(("%s: noch %d Sekunden"):format(round.link, WARN), round.allowed and "roll" or "free") end
       Tick(round)
     end
     NS.Render()

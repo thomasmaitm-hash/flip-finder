@@ -1,3 +1,11 @@
+# 2.5.1 (Beta)
+
+**English**
+- Fewer raid messages: the "5 seconds left" line is gone
+
+**Deutsch**
+- Weniger Ansagen im Raid: Die Zeile „noch 5 Sekunden“ entfällt
+
 # 2.5.0 (Beta)
 
 **English**
