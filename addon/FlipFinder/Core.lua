@@ -261,12 +261,16 @@ end
 -- Nur Ware, die nach Gebühr wenigstens das 1,7-Fache des Höchstpreises bringt. An zwei vergangenen Wochen in 16 Häusern
 -- blieb das überall im Plus, auch beim Einkauf zum vollen Höchstpreis; mit 1,15 wie bei den Flips war es ein Verlust.
 local FACTOR = 1.7
-function FF.Tips(money, skip)
-  local all, fest, now = {}, {}, GetServerTime()
+function FF.Fest()
+  local fest, now = {}, GetServerTime()
   for _, p in ipairs(D.plans or {}) do
     local days = math.floor((p[1] - now) / 86400)
     if p[1] - now > 86400 and days < 14 then for _, e in ipairs(p[3]) do fest[e[1]] = fest[e[1]] or { p[2], e[2], days, p[1] } end end
   end
+  return fest
+end
+function FF.Tips(money, skip)
+  local all, fest = {}, FF.Fest()
   for id, x in pairs(FF.items) do
     local c, e = nil, fest[id]
     if e and x.sold >= 1 then
@@ -556,6 +560,8 @@ function FF.Init()
   for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7, fsort = 1, purse = 1 }) do if db[k] == nil then db[k] = v end end
   for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
+  if db.automail == nil then db.automail = true end
+  db.key = db.key or "SPACE"; db.keep = db.keep or {}
   if db.greens == nil then db.greens = true end
   return db
 end
