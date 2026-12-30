@@ -122,7 +122,7 @@ for i = 1, 11 do
   r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(26, 26); r.icon:SetPoint("LEFT", 11, 0); r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   r.name = text(r, 14, WHITE); r.sub = text(r, 12, GREY)
   columns(r, 14)
-  r:SetScript("OnClick", function() if r.d and not r.d.head then FF.Select(r.d, i + offset) end end)
+  r:SetScript("OnClick", function() if r.d and not r.d.head then FF.showOffers = atAH; FF.offersAt = 0; FF.Select(r.d, i + offset) end end)
   r:SetScript("OnEnter", function() if r.d and r.d.id then GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); if r.d.link then GameTooltip:SetHyperlink(r.d.link) else GameTooltip:SetItemByID(r.d.id) end GameTooltip:Show() end end)
   r:SetScript("OnLeave", function() GameTooltip:Hide() end)
   rows[i] = r
@@ -354,7 +354,53 @@ local function buyInputs(on) minus:SetShown(on); plus:SetShown(on); hint:SetShow
 local D_ = {}
 local body
 -- Das Eingabefeld darf beim Tippen nie kurz verschwinden, sonst verliert es im Spiel den Cursor
-detail = function() inpOn = false; body(); inp:SetShown(inpOn) end
+detail = function() inpOn = false; body(); inp:SetShown(inpOn); FF.Offers() end
+-- ---------- Alle Angebote eines Items, rechts neben dem Fenster ----------
+do
+  local o, N = CreateFrame("Frame", nil, f), 21
+  FF.offerBox = o
+  o:SetSize(270, 600); o:SetPoint("TOPLEFT", f, "TOPRIGHT", 6, 0); o:SetClampedToScreen(true); o:EnableMouse(true); o:EnableMouseWheel(true); o:SetFrameLevel(f:GetFrameLevel() + 20); o:Hide()
+  fill(o, { 0, 0, 0 }):SetAllPoints()
+  local bg = fill(o, { 0.082, 0.09, 0.106 }, 1, "BORDER"); bg:SetPoint("TOPLEFT", 1, -1); bg:SetSize(268, 598)
+  local title, sub = text(o, 17, WHITE), text(o, 13, SOFT)
+  title:SetPoint("TOPLEFT", 18, -18); title:SetText("Angebote"); sub:SetPoint("TOPLEFT", 18, -42); sub:SetWidth(234)
+  local h1, h2 = text(o, 12, GREY), text(o, 12, GREY, "RIGHT")
+  h1:SetPoint("TOPLEFT", 18, -72); h1:SetText("Menge"); h2:SetPoint("TOPRIGHT", -18, -72); h2:SetText("Preis pro Stück")
+  local note = text(o, 12, SOFT); note:SetPoint("BOTTOMLEFT", 18, 14); note:SetWidth(234); note:SetWordWrap(true)
+  local x = link(o, function() FF.showOffers = false; o:Hide() end); x:SetPoint("TOPRIGHT", -8, -4); x:Set("x")
+  local lines = {}
+  for i = 1, N do
+    local r = CreateFrame("Frame", nil, o); r:SetSize(234, 22); r:SetPoint("TOPLEFT", 18, -90 - (i - 1) * 22)
+    r.n = text(r, 13.5, WHITE); r.n:SetPoint("LEFT", 0, 0); r.p = text(r, 13.5, WHITE, "RIGHT"); r.p:SetPoint("RIGHT", 0, 0)
+    local s = fill(r, { 0.17, 0.18, 0.2 }, 1, "ARTWORK"); s:SetPoint("BOTTOMLEFT", 0, 0); s:SetSize(234, 1); lines[i] = r
+  end
+  o:SetScript("OnMouseWheel", function(_, d) FF.offersAt = (FF.offersAt or 0) - d * 3; FF.Offers() end)
+  function FF.Offers()
+    local function Count(n) return (tostring(n):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")) end
+    local on = FF.showOffers and atAH and sel and sel.id and (tab == "tips" or tab == "flips" or tab == "buy" or tab == "sell")
+    o:SetShown(on and true or false)
+    if not on then return end
+    local all, count = live and live.all or {}, 0
+    for _, e in ipairs(all) do count = count + e[2] end
+    local at = math.max(0, math.min(FF.offersAt or 0, #all - N)); FF.offersAt = at
+    -- bis zu diesem Preis lohnt sich der Kauf
+    local fl = live and tab == "flips" and FF.Flip(sel.id, db.way, live.offers[1] and live.offers[1][1])
+    local max = fl and fl.max or tab == "tips" and sel.tip and sel.tip.max
+    for i, r in ipairs(lines) do
+      local e = all[at + i]; r:SetShown(e ~= nil)
+      if e then
+        r.n:SetText(Count(e[2]) .. (e[3] == 0 and "" or e[3] == e[2] and " (deine)" or " (" .. e[3] .. " deine)")); r.p:SetText(M(e[1]))
+        color(r.p, max and (e[1] <= max and GOLD or GREY) or WHITE)
+      end
+    end
+    if sel.no then sub:SetText("Drücke „Im Auktionshaus suchen“,"); note:SetText("dann siehst du die Angebote genau dieser Variante.")
+    elseif not live then sub:SetText(sel.late and "Keine Antwort vom Auktionshaus." or "Wird geladen …"); note:SetText("")
+    else
+      sub:SetText(#all == 0 and "Gerade kein Angebot" or (live.part and "Mindestens " or "") .. Count(count) .. " Stück, " .. #all .. (#all == 1 and " Preis" or " Preise"))
+      note:SetText((max and #all > 0 and "Gold = lohnt sich, bis " .. M(max) .. ". " or "") .. (#all > N and "Weiter mit dem Mausrad." or ""))
+    end
+  end
+end
 body = function()
   local d = sel
   local item = tab ~= "book" and tab ~= "news" and d ~= nil
@@ -685,7 +731,7 @@ function FF.ReadHeld()
 end
 query = function(try)
   live = nil
-  if not atAH or not sel or not sel.id or sel.no or sel.auction or not (tab == "tips" or tab == "flips" or tab == "buy" or tab == "sell") then return end
+  if not atAH or not sel or not sel.id or sel.no or sel.auction and not FF.showOffers or not (tab == "tips" or tab == "flips" or tab == "buy" or tab == "sell") then return end
   try = try or 1
   local id, key = sel.key, sel.itemKey or FF.KeyOf(sel.id)
   local function waiting() return atAH and sel and sel.key == id and not live and not stage end
@@ -782,20 +828,30 @@ end
 
 -- Angebote anderer Spieler, billigste zuerst: { {preis, menge, auktion}, ... }
 local function readResults(isCommodity)
-  local t = {}
+  local t, list, at = {}, {}, {}
+  -- für die Liste der Angebote: gleiche Preise zusammen, eigene Ware mitgezählt
+  local function add(price, n, own)
+    local e = at[price]
+    if not e then e = { price, 0, 0 }; at[price] = e; list[#list + 1] = e end
+    e[2], e[3] = e[2] + n, e[3] + own
+  end
   if isCommodity then
     for i = 1, AH.GetNumCommoditySearchResults(sel.id) do
       local r = AH.GetCommoditySearchResultInfo(sel.id, i)
+      if r then add(r.unitPrice, r.quantity, r.numOwnerItems) end
       if r and r.quantity > r.numOwnerItems then t[#t + 1] = { r.unitPrice, r.quantity - r.numOwnerItems, r.auctionID } end
     end
   else
     for i = 1, AH.GetNumItemSearchResults(sel.itemKey) do
       local r = AH.GetItemSearchResultInfo(sel.itemKey, i)
+      if r and r.buyoutAmount then add(r.buyoutAmount, r.quantity, (r.containsOwnerItem or r.containsAccountItem) and r.quantity or 0) end
       if r and r.buyoutAmount and not r.containsOwnerItem and not r.containsAccountItem then t[#t + 1] = { r.buyoutAmount, r.quantity, r.auctionID } end
     end
     table.sort(t, function(a, b) return a[1] < b[1] end)
   end
-  live = { commodity = isCommodity, offers = t }
+  table.sort(list, function(a, b) return a[1] < b[1] end)
+  local full; if isCommodity then full = AH.HasFullCommoditySearchResults and AH.HasFullCommoditySearchResults(sel.id) else full = AH.HasFullItemSearchResults and AH.HasFullItemSearchResults(sel.itemKey) end
+  live = { commodity = isCommodity, offers = t, all = list, part = full == false }
   local x, plain = sel.x or FF.items[sel.id], isCommodity or (sel.itemKey.itemSuffix or 0) == 0
   if t[1] and plain then
     FF.low[sel.id] = t[1][1]
@@ -1587,7 +1643,7 @@ function E.AUCTION_HOUSE_SHOW()
   end
 end
 function E.PLAYER_REGEN_ENABLED() FF.SetKey() end
-function E.AUCTION_HOUSE_CLOSED() atAH = false; FF.tour, FF.tourText = nil, nil; FF.find = nil; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
+function E.AUCTION_HOUSE_CLOSED() atAH = false; FF.showOffers = false; FF.tour, FF.tourText = nil, nil; FF.find = nil; pending = nil; scan = nil; stage, sel, live = nil, nil, nil; f:Hide() end
 function E.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() if scan then scanStep(AH.GetBrowseResults()) elseif FF.find and FF.find.busy then FF.Found(AH.GetBrowseResults(), true) end end
 function E.AUCTION_HOUSE_BROWSE_RESULTS_ADDED(r) if scan then scanStep(r) elseif FF.find and FF.find.busy then FF.Found(r) end end
 function E.AUCTION_HOUSE_BROWSE_FAILURE() if scan then say("Der Scan wurde abgebrochen. Versuche es gleich noch einmal."); scanStop() end end
@@ -1603,7 +1659,7 @@ function E.OWNED_AUCTIONS_UPDATED()
     if o and o.status == Enum.AuctionStatus.Active and o.buyoutAmount then
       local id, name = o.itemKey.itemID, o.itemLink and o.itemLink:match("%[(.-)%]") or itemName(o.itemKey.itemID)
       if name then db.names[name] = id end
-      owned[#owned + 1] = { key = "o" .. o.auctionID, auction = o.auctionID, id = id, name = name, n = o.quantity, price = o.buyoutAmount, plain = (o.itemKey.itemSuffix or 0) == 0 }
+      owned[#owned + 1] = { key = "o" .. o.auctionID, auction = o.auctionID, id = id, name = name, n = o.quantity, price = o.buyoutAmount, plain = (o.itemKey.itemSuffix or 0) == 0, itemKey = o.itemKey }
     end
   end
   if (tab == "sell" or tab == "tour") and not stage then refresh() end
