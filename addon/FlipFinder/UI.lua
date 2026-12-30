@@ -424,8 +424,9 @@ local function buyButton(d, max)
   if max and o[1] > max and tab == "buy" then setButton(1, "Zu teuer geworden, weg damit", function() tremove(FF.List().items, d.index); nextRow() end) return end
   if max and o[1] > max then setButton(1, "Zu teuer geworden, weiter", function() done[d.key] = GetTime(); nextRow() end) return end
   local want = qty()
-  -- Ausrüstung liegt einzeln im Auktionshaus: ein Klick kauft ein Stück, die Menge zählt herunter
-  local n = live.commodity and want or 1
+  -- Ausrüstung liegt einzeln im Auktionshaus. Ein Klick kauft alle gewünschten Stücke; nur wenn das Spiel das
+  -- einmal verboten hat (db.single), ist es ein Stück je Klick
+  local n = (live.commodity or not db.single) and want or 1
   local sum, got = FF.CostFor(live.offers, n)
   if stage then
     if stage.ask then setButton(1, "Bestätigen: " .. stage.n .. "x für " .. M(stage.total), FF.Confirm)
@@ -473,7 +474,7 @@ function D_.flips(d, x)
   if fl.risky then setBox("Riskant", fl.why) else
     local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
   end
-  if live and live.commodity and not fl.risky then
+  if live and not fl.risky then
     local n, good = qty(), 0
     for _, o in ipairs(live.offers) do if o[1] > fl.max then break end good = good + o[2] end
     if good > 0 and n > good then setBox("Die Menge ist zu groß", "Nur die ersten " .. good .. " Stück kosten höchstens " .. M(fl.max) .. ".")
@@ -722,7 +723,17 @@ FF.Read = readResults
 function FF.Buy(n, sum)
   if not atAH or not sel or not live or stage then return end
   if live.commodity then stage = { quote = true, n = n, max = sum }; AH.StartCommoditiesPurchase(sel.id, n)
-  else local o = live.offers[1]; stage = { n = 1, total = o[1], auction = o[3] }; AH.PlaceBid(o[3], o[1]) end
+  else
+    -- jede Auktion einzeln, billigste zuerst; gleiche Angebote stehen in einer Zeile und kommen in der nächsten Runde dran
+    local s, picks = { n = 0, total = 0, batch = true, want = qty(), open = {}, left = 0 }, {}
+    for _, o in ipairs(live.offers) do if #picks < n and o[3] and not s.open[o[3]] then picks[#picks + 1] = o; s.open[o[3]] = o[1]; s.left = s.left + 1 end end
+    stage = s
+    for i, o in ipairs(picks) do
+      if i == 1 or not db.single then AH.PlaceBid(o[3], o[1]) end
+      if i > 1 and db.single and s.open[o[3]] then s.open[o[3]] = nil; s.left = s.left - 1 end
+    end
+    C_Timer.After(6, function() if stage == s then FF.EndBatch() end end)
+  end
   detail()
 end
 function FF.Confirm()
@@ -732,18 +743,30 @@ function FF.Confirm()
 end
 local function bought()
   if not sel or not stage then return end
-  local id, n, single = sel.id, stage.n, stage.auction ~= nil
+  local id, n, single, want = sel.id, stage.n, stage.batch, stage.want or 0
   FF.Bought(id, n, stage.total)
-  say(n .. "x " .. (itemName(id) or "Ware") .. " für " .. M(stage.total) .. " gekauft. Die Ware kommt per Post.")
+  say(n .. "x " .. (itemName(id) or "Ware") .. " für " .. M(stage.total) .. " gekauft. Die Ware kommt per Post." .. (single and want > n and " Es fehlen noch " .. want - n .. ", klicke dafür noch einmal." or ""))
   stage = nil
   if single and (tab ~= "buy" or sel.found) then qtyBox:SetText(tostring(math.max(1, qty() - n))) end
   if sel.found then query(); render(); detail() return end
   if tab == "buy" then
-    local l = FF.List().items
-    for i, e in ipairs(l) do if e.id == id then e.n = e.n - n; if e.n <= 0 then tremove(l, i) end break end end
+    local l, rest = FF.List().items, 0
+    for i, e in ipairs(l) do if e.id == id then e.n = e.n - n; rest = e.n; if e.n <= 0 then tremove(l, i) end break end end
+    if single and want > n and rest > 0 then qtyBox:SetText(tostring(want - n)); sel.own = true; refresh(); query(); detail() return end
   elseif single then query(); render(); detail() return
   else done[sel.key] = GetTime() end
   nextRow()
+end
+-- Rückmeldung zu einem der gekauften Teile
+function FF.BatchDone(auction)
+  local s = stage
+  if not s or not s.batch or not s.open[auction] then return end
+  s.n, s.total, s.left = s.n + 1, s.total + s.open[auction], s.left - 1; s.open[auction] = nil
+  if s.left <= 0 then FF.EndBatch() end
+end
+-- Alles gemeldet oder zu lange gewartet: verbuchen, was wirklich gekauft wurde
+function FF.EndBatch()
+  if stage.n > 0 then bought() else stage = nil; say("Der Kauf hat nicht geklappt. Der Preis wird neu geladen."); query(); detail() end
 end
 function FF.Post()
   local n, price, d = math.min(qty(), sel.n), FF.Parse(priceBox:GetText()), sel
@@ -1454,18 +1477,20 @@ function E.COMMODITY_PRICE_UPDATED(_, total)
   stage.total = total
   if total <= stage.max and not db.twoClicks then FF.Confirm() else stage.ask = true; detail() end
 end
-local function failed(t) if stage and (stage.quote or stage.auction) then stage = nil; say(t); query(); detail() end end
+local function failed(t) if stage and stage.quote then stage = nil; say(t); query(); detail() end end
 function E.COMMODITY_PRICE_UNAVAILABLE() failed("Dieses Angebot ist weg. Der Preis wird neu geladen.") end
 function E.COMMODITY_PURCHASE_FAILED() failed("Der Kauf hat nicht geklappt. Der Preis wird neu geladen.") end
 function E.COMMODITY_PURCHASE_SUCCEEDED() if stage and stage.quote then bought() end end
-function E.AUCTION_HOUSE_PURCHASE_COMPLETED(id) if stage and stage.auction == id then bought() end end
+function E.AUCTION_HOUSE_PURCHASE_COMPLETED(id) FF.BatchDone(id) end
 function E.AUCTION_HOUSE_AUCTION_CREATED()
   FF.QueryOwned()
   if tab == "sell" and stage and stage.post then say((itemName(sel.id) or "Ware") .. " eingestellt."); stage = nil; C_Timer.After(0.3, function() if tab == "sell" and f:IsShown() then nextRow() end end) end
 end
-function E.AUCTION_HOUSE_SHOW_ERROR() if stage then local buy = not stage.post; stage = nil; if buy then query() end detail() end end
+function E.AUCTION_HOUSE_SHOW_ERROR() if stage and stage.batch then local s = stage; C_Timer.After(1.5, function() if stage == s then FF.EndBatch() end end) elseif stage then local buy = not stage.post; stage = nil; if buy then query() end detail() end end
 -- Sollte das Spiel die Bestätigung ohne Klick verbieten, fragt das Addon ab dann immer nach
-local function blocked(addon) if addon == "FlipFinder" and stage and stage.sent then db.twoClicks = true; stage.sent, stage.ask = nil, true; detail() end end
+local function blocked(addon)
+  if addon == "FlipFinder" and stage and stage.batch and not db.single then db.single = true; say("Das Spiel erlaubt bei solcher Ware nur ein Stück je Klick.") return end
+  if addon == "FlipFinder" and stage and stage.sent then db.twoClicks = true; stage.sent, stage.ask = nil, true; detail() end end
 E.ADDON_ACTION_BLOCKED, E.ADDON_ACTION_FORBIDDEN = blocked, blocked
 function E.BAG_UPDATE_DELAYED() if f:IsShown() and not stage and (tab == "sell" or tab == "buy") then refresh() end end
 function E.TRADE_SKILL_SHOW()
