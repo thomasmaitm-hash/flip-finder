@@ -78,7 +78,7 @@ local function RollRow(parent)
 end
 
 local STATE = {
-  wait = { "Wartet", "faint" }, roll = { "Würfelt …", "accent" }, give = { "Übergabe …", "accent" },
+  wait = { "Wartet", "faint" }, hold = { "Wartet", "amber" }, roll = { "Würfelt …", "accent" }, give = { "Übergabe …", "accent" },
   done = { "Vergeben", "accent" }, fail = { "Nicht angekommen", "red" },
 }
 
@@ -86,6 +86,7 @@ local function AutoDetail(e)
   if e.winner then
     return K.Colored(e.winner, K.PlayerColor(e.winner)) .. "  ·  " .. (e.roll and "Wurf " .. e.roll or "einzige Reserve")
   end
+  if e.state == "hold" then return "Erst Reservierung beenden" end
   if e.state ~= "roll" then return "Reserviert" end
   if e.tie then return "Gleichstand, neuer Wurf" end
   if e.away and #e.away > 0 then return "Nicht da: " .. table.concat(e.away, ", ") end

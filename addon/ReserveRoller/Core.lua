@@ -408,6 +408,17 @@ function NS.AutoItems()
   for _, v in ipairs(auto) do
     if v.state ~= "wait" or not skipped[v.key] and (db.owed[v.key] or db.on and Reservers(v.id)) then list[#list + 1] = v end
   end
+  -- Solange noch reserviert werden darf, wird nichts verteilt. Zu sehen sind die Items trotzdem.
+  if looting and NS.IsMaster() and S.CurrentSession and S.CurrentSession.AcceptingReserves then
+    local shown = {}
+    for _, v in ipairs(list) do shown[v.slot] = true end
+    for slot = 1, GetNumLootItems() do
+      local info = slots[slot]
+      if info and not shown[slot] and not skipped[info.key] and (db.owed[info.key] or Reservers(info.id)) then
+        list[#list + 1] = { slot = slot, id = info.id, key = info.key, link = info.link, state = "hold" }
+      end
+    end
+  end
   return list
 end
 function NS.DB() return db end
@@ -497,6 +508,18 @@ function events.LOOT_OPENED()
   slots, auto = {}, {}
   looting, skipped, busyNoted, job, waiting = l, {}, nil, nil, nil
   ReadLoot(l, 1)
+end
+-- Plünderschwelle bei offener Beute geändert: neu sortieren, was groß ist
+function events.PARTY_LOOT_METHOD_CHANGED()
+  if not looting then return end
+  local threshold = GetLootThreshold()
+  for slot, info in pairs(slots) do
+    if info.q < threshold and not (job and job.slot == slot) then
+      slots[slot] = nil
+      for i = #auto, 1, -1 do if auto[i].slot == slot and auto[i].state == "wait" then table.remove(auto, i) end end
+    end
+  end
+  ReadLoot(looting, 1)
 end
 function events.LOOT_SLOT_CLEARED(slot)
   local info = slots[slot]
