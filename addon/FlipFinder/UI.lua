@@ -476,9 +476,13 @@ function FF.MakeText(id, x)
   return cost > 0 and M(cost) .. " (" .. rest .. ")" or "Zutaten nicht im AH", false
 end
 local function noteBox(d, x, selling)
-  local t, b = FF.Note(d.id)
-  if t then setBox(t, b, "info") return end
   local dir = x and FF.DIR[x.dir]
+  local t, b, good = FF.WeekNote(d.id, selling)
+  if t and not (dir and dir[2] ~= 0 and x.dir ~= 4) then setBox(t, b, good and "good" or "info") return end
+  if not t then
+    t, b = FF.Note(d.id)
+    if t then setBox(t, b, "info") return end
+  end
   if not dir or dir[2] == 0 or x.dir == 4 then return end
   if selling then setBox(dir[2] < 0 and "Besser jetzt verkaufen" or "Warten kann sich lohnen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good")
   else setBox(dir[2] < 0 and "Warten kann sich lohnen" or "Besser heute kaufen", "Prognose: " .. dir[1] .. ". " .. dir[3], dir[2] < 0 and "bad" or "good") end
@@ -562,7 +566,9 @@ function D_.flips(d, x)
   if not fl then return end
   setLines({ { "Günstigstes Angebot", M(fl.buy) }, { "Höchstens zahlen", M(fl.max) }, FF.StockLine(db.way == 2 and FF.neutral[d.id] or x), { (db.way ~= 1 or x and x.nextAt) and "Verkaufen für" or "Verkaufen für (geschätzt)", M(fl.target) }, FF.FeeLine(fl.target, db.way == 3 and 0.15, qty()), FF.GainLine(fl, qty()) })
   if fl.risky then setBox("Riskant", fl.why) else
-    local t, b = FF.Note(d.id); if t then setBox(t, b, "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
+    local t, b, good = FF.WeekNote(d.id, true)
+    if not t then t, b = FF.Note(d.id) end
+    if t and not (good ~= nil and x and x.dir == 1) then setBox(t, b, good and "good" or "info") elseif x and x.dir == 1 then setBox("Schnell weiterverkaufen", "Der Preis fällt wohl in den nächsten Tagen.") end
   end
   if live and live.offers[1] and x and x.nextAt and db.way == 1 and fl.target == x.next and fl.target < live.offers[1][1] then
     setBox("Kein Gewinn möglich", "Darüber liegt gleich das nächste billige Angebot. Du müsstest zu viel aufkaufen, um teurer zu verkaufen.", "bad")

@@ -46,6 +46,7 @@ local function readHouse(key)
   for id, minp, mkt, target, sold, dir, lo, hi, qty, low in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+):?(%d*):?(%d*)") do
     h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi), qty = tonumber(qty), usual = low ~= "" and low ~= "0" and math.floor(tonumber(low) * 1.1) or nil }
   end
+  for id, x in pairs(h) do x.week = FF.Week(id) end
   -- der eigene Scan aus dem Spiel ist frischer als die mitgelieferten Preise
   local s = FF.db and FF.db.scans[key]
   if s and s.ts > D.ts then
@@ -103,8 +104,33 @@ end
 -- liegt etwa so weit unter dem, was man tagsüber antrifft. An drei Preisständen Ende Dezember 2026 geprüft (vier Häuser):
 -- der Marktwert wurde in 1-3 Tagen bei 50 % der Flips erreicht, dieser Preis bei 63 %, in PvE Allianz bei 70 %.
 -- x.wall = Grenze durch billigere Ware, siehe FF.Wall
-function FF.SellAt(x)
-  local p = x.usual and math.min(x.target, x.usual) or math.min(x.target, x.minp or x.target)
+-- Wochentage: Kräuter sind am Wochenende billiger als unter der Woche. Gemessen wird das jeden Tag neu, siehe modell/wochentag.py
+function FF.Week(id)
+  if not FF.weekOf then
+    FF.weekOf = {}
+    for _, w in ipairs(D.weekdays or {}) do for _, i in ipairs(w[6]) do FF.weekOf[i] = w end end
+  end
+  return FF.weekOf[id]
+end
+-- Abweichung vom Wochenschnitt in Prozent, heute oder in so vielen Tagen
+function FF.DayPct(w, ahead) return w[2][(tonumber(date("%w", GetServerTime() + (ahead or 0) * 86400)) + 6) % 7 + 1] end
+-- Hinweis zum Wochentag: Titel, Text, ob heute gut ist
+function FF.WeekNote(id, selling)
+  local w = FF.Week(id)
+  if not w then return end
+  local pct, seen = FF.DayPct(w), "In " .. w[3] .. " von " .. w[4] .. " Wochen waren " .. w[1] .. " von Montag bis Donnerstag teurer als am Wochenende, im Mittel " .. w[5] .. " %."
+  if pct <= -3 then
+    if selling then return "Besser ab Montag verkaufen", seen, false end
+    return "Guter Tag zum Einkaufen", seen, true
+  elseif pct >= 2 then
+    if selling then return "Guter Tag zum Verkaufen", seen, true end
+    return "Am Wochenende meist billiger", seen, false
+  end
+end
+function FF.SellAt(x, ahead)
+  local usual = x.usual
+  if usual and x.week then usual = math.floor(usual * (1 + FF.DayPct(x.week, ahead) / 100)) end
+  local p = usual and math.min(x.target, usual) or math.min(x.target, x.minp or x.target)
   return x.wall and math.min(p, x.wall) or p
 end
 -- Liegt nach dem eigenen Einkauf noch mehr als ein halber Tagesverkauf billiger im Auktionshaus, muss man sich davor einreihen
@@ -393,8 +419,11 @@ function FF.Tips(money, skip)
       end
     end
     if not c and x.dir >= 3 and x.sold >= 20 and (x.qty or 0) <= x.sold * 10 then
-      local sell = FF.SellAt(x)
-      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = sell, max = math.floor(FF.Net(sell) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
+      -- verkauft wird morgen oder übermorgen, an dem Wochentag mit dem besseren Preis
+      local ahead = x.week and FF.DayPct(x.week, 2) > FF.DayPct(x.week, 1) and 2 or 1
+      local sell = FF.SellAt(x, ahead)
+      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = sell, max = math.floor(FF.Net(sell) / FACTOR), sell = x.week and (ahead == 1 and "morgen" or "übermorgen") or "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
+      if x.week then c.body = c.body .. " Der Wochentag ist eingerechnet." end
     end
     if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
       c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp
