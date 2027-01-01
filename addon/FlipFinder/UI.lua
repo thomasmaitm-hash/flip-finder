@@ -329,9 +329,9 @@ local function priceOf(d)
   local s, x = slot(d), d.x
   if s.price then return s.price end
   local L = s.L
-  if not L then return x and FF.SellNow(x), true end
+  if not L then return x and (FF.Now(x)), true end
   local t, step = L.offers, AH.SupportsCopperValues and AH.SupportsCopperValues() == false and 100 or 1
-  local price = t[1] and t[1][1] or x and FF.SellNow(x)
+  local price = t[1] and t[1][1] or x and (x.sold >= 5 and x.target or FF.SellNow(x))
   if t[1] and t[2] and x and t[1][1] < x.mkt * 0.8 and t[1][2] < 5 then price = math.max(t[1][1], math.min(t[2][1], x.low3 or t[1][1])) end
   if price and t[1] and price > step then price = math.floor((price - 1) / step) * step end
   return price
@@ -514,9 +514,10 @@ function FACE.make(d, n)
   elseif not x then c.sub, c.gain, c.gl, c.style = "Kein Item zum Verkaufen", G(math.floor(cost)), "Zutaten", "plain"
   else
     local m = d.m
-    c.sub = "Zutaten " .. G(math.floor(m.cost)) .. " · Verkauf " .. G(m.target)
+    c.sub = "Zutaten " .. R(math.floor(m.cost)) .. " · Verkauf " .. R(m.target)
     c.risk, c.gain, c.gl, c.bad = m.risk, G(m.gain), m.gain < 0 and "Verlust pro Stück" or "Gewinn pro Stück", m.gain < 0
     if m.gain <= 0 then c.style = "plain" end
+    if m.peak then c.sub, c.warn = "Verkauf " .. G(m.target) .. ", üblich nur " .. G(m.usual), "amber" end
     if d.mine and m.cost * n > GetMoney() then c.sub, c.warn = "Die Zutaten kosten zusammen etwa " .. G(math.floor(m.cost * n)), "amber"
     elseif x.sold < 1 then c.sub, c.warn = "Wird kaum gekauft", "amber" end
   end
@@ -634,7 +635,7 @@ function MORE.make(d, n)
   end
   local t3, text = {}, nil
   if m then
-    t3 = { { "Zutaten zusammen", G(math.floor(m.cost * n)) }, { "AH-Gebühr", G((m.target - FF.Net(m.target)) * n) }, (depositLine(m.dep, m.lost, n)), { "Verkäufe am Tag", count(x.sold) }, { m.gain < 0 and "Verlust zusammen" or "Gewinn zusammen", G(m.gain * n), m.gain > 0 and "accent" or "red" } }
+    t3 = { { "Zutaten zusammen", G(math.floor(m.cost * n)) }, { "Verkauf zusammen", G(m.target * n) }, { "AH-Gebühr", G((m.target - FF.Net(m.target)) * n) }, (depositLine(m.dep, m.lost, n)), { "Verkäufe am Tag", count(x.sold) }, { m.gain < 0 and "Verlust zusammen" or "Gewinn zusammen", G(m.gain * n), m.gain > 0 and "accent" or "red" } }
     text = n > math.max(d.n, x.sold / 4) and "Davon werden nur etwa " .. count(x.sold) .. " Stück am Tag verkauft." or m.risk > 1 and m.note or nil
   elseif d.cost then t3 = { { "Zutaten zusammen", G(math.floor(d.cost * times)) } } end
   if steps[1] then
@@ -670,7 +671,7 @@ function MORE.price(d)
   local s, n = 0, 0
   for i = math.max(1, #v - 6), #v do if v[i] > 0 then s, n = s + v[i], n + 1 end end
   local dir, _, col = FF.DIR[x.dir], FF.word(x)
-  local t = { { "Heute verkaufen für", G(FF.SellNow(x)) }, { "Schnitt über 7 Tage", n > 0 and G(s / n) or "–" } }
+  local t = { { "Jetzt verkaufen für", G((FF.Now(x))) }, { "Schnitt über 7 Tage", n > 0 and G(s / n) or "–" } }
   if dir then t[3] = { "In 3 Tagen", R(x.lo) .. " bis " .. R(x.hi), col } end
   local make, cheap = FF.MakeText(d.id, x); if make then t[#t + 1] = { "Selbst herstellen", make, cheap and "accent" or nil } end
   local a, b = FF.Note(d.id)
@@ -1236,7 +1237,7 @@ local function recipes()
     local cost = FF.Craft(r)
     local x = FF.items[r.id]
     local m = cost and x and FF.MakeSum(r, cost) or nil
-    t[#t + 1] = { r = r, cost = cost, m = m, score = m and (m.gain > 0 and m.gain * math.min(x.sold / 10, 50) * (m.risk == 3 and 0.1 or 1) or m.gain) or cost and -1e8 or -1e9 }
+    t[#t + 1] = { r = r, cost = cost, m = m, score = m and (m.sure > 0 and m.sure * math.min(x.sold / 10, 50) * (m.risk == 3 and 0.1 or 1) or m.gain) or cost and -1e8 or -1e9 }
   end
   table.sort(t, function(a, b) if a.score == b.score then return a.r.spell < b.r.spell end return a.score > b.score end)
   FF.crafts, FF.craftAt = t, stamp
@@ -1292,7 +1293,7 @@ function BUILD.sell()
       end
     end
   end
-  for _, d in ipairs(bags) do d.score = d.x and FF.SellNow(d.x) * d.n or 0 end
+  for _, d in ipairs(bags) do d.score = d.x and (FF.Now(d.x)) * d.n or 0 end
   table.sort(bags, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
   -- echte Preise für die Taschen im Hintergrund holen
   if atAH then

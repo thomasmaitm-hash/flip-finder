@@ -90,11 +90,11 @@ local function craftRow(row, node)
   if w > 40 and row.Label:GetWidth() > w then row.Label:SetWidth(w) end
 end
 local function craftPanel(form)
-  local p = CreateFrame("Frame", nil, form); p:SetHeight(104); p:EnableMouse(true); p:SetFrameLevel(form:GetFrameLevel() + 30)
+  local p = CreateFrame("Frame", nil, form); p:SetHeight(122); p:EnableMouse(true); p:SetFrameLevel(form:GetFrameLevel() + 30)
   K.Fill(p, 12, "window"); K.Edge(p, 12, "edge")
   local t = K.Text(p, 12, "accent", true); t:SetPoint("TOPLEFT", 12, -8); t:SetText("Market Goblin")
   p.rows = {}
-  for i = 1, 4 do
+  for i = 1, 5 do
     local l, v = K.Text(p, 12, "muted"), K.Text(p, 12, "text")
     l:SetPoint("TOPLEFT", 12, -8 - i * 18); v:SetPoint("TOPRIGHT", p, "TOPLEFT", 176, -8 - i * 18); v:SetJustifyH("RIGHT"); p.rows[i] = { l = l, v = v }
   end
@@ -110,9 +110,11 @@ local function craftPanel(form)
     local cost = FF.Craft(r)
     local m = cost and x and FF.MakeSum(r, cost)
     line(1, "Zutaten", cost and G(math.floor(cost * n / r.qty)) or "–")
-    line(2, "Verkauf", m and G(m.target * n) or "–")
+    line(2, "Verkauf jetzt", m and G(m.target * n) or "–")
     line(3, m and m.gain < 0 and "Verlust" or "Gewinn", m and G(m.gain * n) or "–", m and (m.gain > 0 and "accent" or "red") or "faint")
     local w, c = FF.word(x); line(4, "Prognose", w, c)
+    -- steht der Preis gerade höher als sonst, zeigt die letzte Zeile, womit man an anderen Tagen rechnen muss
+    line(5, m and m.usual and "Sonst üblich", m and m.usual and G(m.usual * n), "amber")
   end
   p.box:SetScript("OnTextChanged", function(_, user) if user then p.show() end end)
   local buy = K.Button(p, "Zutaten kaufen", nil, 32, "gold", function()
@@ -131,7 +133,7 @@ local function craftPanel(form)
     -- im Fenster unten; ist dort zu wenig Platz, darunter
     p:ClearAllPoints(); p:SetPoint("BOTTOMLEFT", 8, 8); p:SetPoint("BOTTOMRIGHT", -8, 8)
     local low, base = form.Reagents and form.Reagents:IsShown() and form.Reagents:GetBottom(), form:GetBottom()
-    if low and base and low < base + 114 then
+    if low and base and low < base + 132 then
       p:ClearAllPoints(); p:SetPoint("TOPLEFT", ProfessionsFrame, "BOTTOMLEFT", 0, -2); p:SetPoint("TOPRIGHT", ProfessionsFrame, "BOTTOMRIGHT", 0, -2)
     end
     p.show()
@@ -262,7 +264,7 @@ local function addInfo(tt, id, link)
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
   if ench then
-    local sale = x and FF.Net(FF.SellNow(x)) or 0
+    local sale = x and FF.Net((FF.Now(x))) or 0
     row("Entzaubern bringt etwa", M(ench), ench > sale and GOLD or WHITE)
     row("Meist", (mat[2] == mat[3] and mat[2] or mat[2] .. "-" .. mat[3]) .. "x " .. (itemName(mat[1]) or "lädt …") .. " (" .. math.floor(mat[4] * 100 + 0.5) .. " %)", GREY)
     if x and x.sold > 0 then row("Besser", ench > sale and "entzaubern" or "verkaufen", ench > sale and GOLD or GREEN) end
@@ -275,7 +277,9 @@ local function addInfo(tt, id, link)
   local careful = x
   if x.safe and x.safe < x.target then careful = {}; for k, e in pairs(x) do careful[k] = e end; careful.target = x.safe end
   local fl = FF.Flip(id, 1, nil, x ~= FF.items[id] and careful or nil)
-  row("Jetzt verkaufen für", M(FF.SellNow(careful)), GOLD)
+  local now, usual = FF.Now(careful)
+  row("Jetzt verkaufen für", M(now), GOLD)
+  if usual then row("Sonst üblich", M(usual), PEACH) end
   local dep = FF.DepositOne(id); if dep then row("Anzahlung", M(math.ceil(dep))) end
   if fl and (fl.deal or x.rare) and fl.profit > 0 and fl.buy <= fl.max then
     row("Lohnt sich bis", M(fl.max)); row("Dann verkaufen für", M(fl.target)); row("Gewinn pro Stück", M(fl.profit), GOLD)

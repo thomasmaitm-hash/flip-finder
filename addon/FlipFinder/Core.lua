@@ -116,6 +116,16 @@ function FF.SellNow(x)
   local p = math.min(x.target, x.low3 or x.target, x.minp and x.minp > 1 and x.minp - 1 or x.mkt or x.target)
   return math.max(1, math.floor(p))
 end
+-- Preis, zu dem man Ware jetzt einstellt: 1 Kupfer unter dem billigsten Angebot. Zweiter Wert: was sonst üblich ist, falls der
+-- Preis gerade deutlich darüber liegt. Ohne Angebot
+-- zählt der vorsichtige Preis
+function FF.Now(x)
+  if not x.minp or x.minp <= 1 then return FF.SellNow(x) end
+  local p = x.minp - 1
+  return p, x.target < p * 0.9 and x.target or nil
+end
+-- Gemessen am 01.01.2027 über 25 Tage in drei Häusern an herstellbaren Waren: So oft stand der Preis am nächsten Tag noch so hoch
+function FF.Peak(p, usual) local r = p / usual; return r < 1.3 and 5 or r < 1.6 and 3 or r < 2.2 and 2 or 1 end
 function FF.SellAt(x)
   local ref = x.low3 or x.usual and math.floor(x.usual / 1.1)
   local p = ref and FF.Halfway(x.minp, math.min(x.target, ref)) or math.min(x.target, x.minp or x.target)
@@ -528,8 +538,6 @@ function FF.Learn()
   local known = FF.Known()
   for _, id in ipairs(T.GetAllRecipeIDs() or {}) do local i = T.GetRecipeInfo(id); if i and i.learned then known[id] = true end end
 end
--- realistischer Verkaufspreis für Selbstgemachtes: nicht über dem billigsten Angebot
-function FF.MakeSell(x) return FF.SellNow(x) end
 -- Verwandlungen, Mondstoff und Salzstreuer haben eine Abklingzeit von Tagen
 local SLOW = { [18560] = 1, [19566] = 1 }
 for _, id in ipairs({ 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 }) do SLOW[id] = 2 end
@@ -591,8 +599,11 @@ function FF.Makes(money, skip)
       local cost = FF.Craft(r)
       if cost and cost > 0 and cost <= money then
         local m = FF.MakeSum(r, cost)
-        if m.gain >= 200 and m.gain * r.qty >= cost * (FF.MARGIN - 1) and m.risk < 3 then
-          m.recipe, m.n = r, FF.MakeCount(r, cost, money); m.score = m.gain * m.n * (m.new and 0.5 or 1); out[#out + 1] = m
+        local safe = m.sure >= 200 and m.sure * r.qty >= cost * (FF.MARGIN - 1) and m.risk < 3
+        if safe or m.peak and m.gain >= 200 and FF.Risk(r.id, x) < 3 then
+          m.recipe, m.n = r, FF.MakeCount(r, cost, money)
+          if not safe then m.n = math.max(1, math.floor(m.n / 4 / r.qty)) * r.qty end
+          m.score = (safe and m.sure or m.gain * 0.2) * m.n * (m.new and 0.5 or 1); out[#out + 1] = m
         end
       end
     end
@@ -609,7 +620,8 @@ end
 -- alles je Stück: Zutaten, Verkaufspreis, verlorene Anzahlung, Gewinn
 function FF.MakeSum(r, cost)
   local x = FF.items[r.id]
-  local m = { target = FF.MakeSell(x), cost = cost / r.qty }
+  local m = { cost = cost / r.qty }
+  m.target, m.usual = FF.Now(x)
   m.risk, m.note = FF.Risk(r.id, x)
   -- Gemessen über 25 Tage im Auktionshaus PvE EU Allianz: Lohnte sich das Rezept schon am Tag davor, gab es bei 1 von 100
   -- Verlust, sonst bei 15 von 100
@@ -618,6 +630,13 @@ function FF.MakeSum(r, cost)
   if m.new and m.risk < 2 then m.risk, m.note = 2, "Gestern hat sich das noch nicht gelohnt." end
   m.lost, m.dep = FF.Lost(r.id, x, m.risk)
   m.gain = math.floor(FF.Net(m.target) - m.lost - m.cost)
+  -- bleibt auch beim vorsichtigen Preis etwas übrig? Wenn nicht, lohnt es sich nur, solange der Preis so hoch steht
+  m.sure = math.floor(FF.Net(math.min(m.target, FF.SellNow(x))) - m.lost - m.cost)
+  if m.usual and m.gain > 0 and FF.Net(m.usual) - m.lost < m.cost then
+    local k = FF.Peak(m.target, m.usual)
+    m.peak, m.risk = true, math.max(m.risk, k < 5 and 3 or 2)
+    m.note = "Der Preis ist gerade höher als sonst, üblich sind " .. FF.Money(m.usual) .. ". So ein Preis hielt in der Nachrechnung nur in " .. k .. " von 10 Fällen bis zum nächsten Tag. Stelle nur wenige her und verkaufe sie sofort."
+  end
   return m
 end
 function FF.TipList(tips)
