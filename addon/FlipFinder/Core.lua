@@ -107,7 +107,15 @@ end
 -- und dem tiefsten Preis der letzten 3 Tage. Gemessen am 01.01.2027 über 25 Tage im Auktionshaus PvE EU Allianz: Der alte Preis
 -- (übliches Tagestief) wurde in 3 Tagen nur bei 36 bis 65 % erreicht, dieser bei 78 bis 81 %.
 FF.MARGIN = 1.08 -- mindestens 8 % Gewinn nach Gebühr; mehr wäre beim vorsichtigen Preis selten
-function FF.Halfway(now, ref) return now and now < ref and math.floor(math.sqrt(now * ref)) or ref end
+-- nur ein Viertel des Wegs zurück zum früheren Preis: das Tagestief lag in 86 % der Fälle binnen 3 Tagen so hoch,
+-- beim halben Weg waren es im eigenen Haus nur 72 %
+function FF.Halfway(now, ref) return now and now < ref and math.floor(now * (ref / now) ^ 0.25) or ref end
+-- wofür Ware, die man schon hat, heute weggeht: 1 Kupfer unter dem billigsten Angebot, nie über dem Tief der letzten Tage.
+-- Ohne Angebot zählt der niedrigste bekannte Preis statt des Durchschnitts
+function FF.SellNow(x)
+  local p = math.min(x.target, x.low3 or x.target, x.minp and x.minp > 1 and x.minp - 1 or x.mkt or x.target)
+  return math.max(1, math.floor(p))
+end
 function FF.SellAt(x)
   local ref = x.low3 or x.usual and math.floor(x.usual / 1.1)
   local p = ref and FF.Halfway(x.minp, math.min(x.target, ref)) or math.min(x.target, x.minp or x.target)
@@ -140,12 +148,12 @@ end
 -- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
 
 -- ---------- Risiko und Anzahlung ----------
--- Gemessen an 6.400 Käufen der letzten 25 Tage (EU): wie oft der vorsichtige Preis in 3 Tagen nicht erreicht wurde,
+-- Gemessen an 1.600 Käufen der letzten 25 Tage (EU): wie oft der vorsichtige Preis in 3 Tagen nicht erreicht wurde,
 -- wie oft es Verlust gab und wie viele Auktionen zu 24 Stunden bis dahin im Schnitt abgelaufen sind
 FF.RISK = {
-  { "gering", 0.5, "Verlust bei etwa 7 von 100 ähnlichen Käufen." },
-  { "mittel", 0.75, "Verlust bei etwa 13 von 100 ähnlichen Käufen." },
-  { "hoch", 1.25, "Verlust bei etwa 27 von 100 ähnlichen Käufen." },
+  { "gering", 0.4, "Verlust bei etwa 7 von 100 ähnlichen Käufen." },
+  { "mittel", 0.55, "Verlust bei etwa 11 von 100 ähnlichen Käufen." },
+  { "hoch", 1.25, "Verlust bei etwa 34 von 100 ähnlichen Käufen." },
 }
 FF.HOURS = { 2, 8, 24 }
 -- Stufe 1 bis 3 und der Grund dafür
@@ -499,7 +507,7 @@ function FF.Learn()
   for _, id in ipairs(T.GetAllRecipeIDs() or {}) do local i = T.GetRecipeInfo(id); if i and i.learned then known[id] = true end end
 end
 -- realistischer Verkaufspreis für Selbstgemachtes: nicht über dem billigsten Angebot
-function FF.MakeSell(x) return math.min(FF.SellAt(x), x.minp) end
+function FF.MakeSell(x) return FF.SellNow(x) end
 -- Verwandlungen, Mondstoff und Salzstreuer haben eine Abklingzeit von Tagen
 local SLOW = { [18560] = 1, [19566] = 1 }
 for _, id in ipairs({ 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 }) do SLOW[id] = 2 end

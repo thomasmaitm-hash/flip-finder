@@ -718,13 +718,13 @@ function D_.sell(d, x)
   if paid then
     t[2] = { "Du hast bezahlt", M(paid) }
     if price then local g = FF.Net(price) - paid - lost; t[3] = { n > 1 and "Reingewinn" or "Gewinn nach Gebühr", M(g) .. (n > 1 and " (" .. n .. "x: " .. M(g * n) .. ")" or ""), g < 0 and RED or GOLD } end
-  else t[2] = { "Üblicher Preis", x and M(x.usual or x.target) or "–" }; if price then t[3] = { "Du bekommst für " .. n .. " Stück", M(FF.Net(price) * n), GOLD } end end
+  else t[2] = x and x.low3 and { "Tief der letzten 3 Tage", M(x.low3) } or { "Marktwert", x and M(x.mkt) or "–" }; if price then t[3] = { "Du bekommst für " .. n .. " Stück", M(FF.Net(price) * n), GOLD } end end
   if price then table.insert(t, 3, FF.FeeLine(price, nil, n)) end
   if dep then table.insert(t, price and 4 or 3, { "Anzahlung", M(dep) .. (lost > 0 and " (etwa " .. M(lost * n) .. " weg)" or ""), dep > GetMoney() and RED or WHITE }) end
   setLines(t)
   local shop = db.vendor[d.id] or select(11, C_Item.GetItemInfo(d.id)) or 0
   if price and shop > FF.Net(price) then setBox("Besser zum Händler", "Er zahlt " .. M(shop) .. " pro Stück. Hier bleiben dir nach der Gebühr nur " .. M(FF.Net(price)) .. ".")
-  elseif x and o and o[1] < (x.usual or x.target) * 0.7 and x.dir ~= 1 and x.dir ~= 2 then setBox("Preis ist gerade niedrig", "Üblich sind " .. M(x.usual or x.target) .. ". Warten kann sich lohnen.") else
+  elseif x and o and x.usual and o[1] < x.usual * 0.7 and x.dir ~= 1 and x.dir ~= 2 then setBox("Preis ist gerade niedrig", "Üblich sind " .. M(x.usual) .. ". Warten kann sich lohnen.") else
     noteBox(d, x, true)
     -- wird oft neu eingestellt: dann zählt, was der Händler sofort zahlt
     if price and shop > 0 and shop > FF.Net(price) - lost then setBox("Besser zum Händler", "Er zahlt " .. M(shop) .. " pro Stück. Hier bleiben nach Gebühr und verlorener Anzahlung etwa " .. M(math.max(0, FF.Net(price) - lost)) .. ".")
@@ -1002,9 +1002,9 @@ local function readResults(isCommodity)
   end
   if tab == "sell" and priceBox:GetText() == "" then
     -- billigstes Angebot unterbieten; einen einzelnen Ausreißer unter 80 % des Marktwerts ignorieren
-    local price = t[1] and t[1][1] or x and x.target
+    local price = t[1] and t[1][1] or x and FF.SellNow(x)
     local step = AH.SupportsCopperValues and AH.SupportsCopperValues() == false and 100 or 1
-    if t[1] and t[2] and x and t[1][1] < x.mkt * 0.8 and t[1][2] < 5 then price = t[2][1] end
+    if t[1] and t[2] and x and t[1][1] < x.mkt * 0.8 and t[1][2] < 5 then price = math.max(t[1][1], math.min(t[2][1], x.low3 or t[1][1])) end
     -- 1 Kupfer unter das billigste fremde Angebot (1 Silber, falls das Spiel hier keine Kupferpreise annimmt)
     if price and t[1] and price > step then price = math.floor((price - 1) / step) * step end
     if price then priceBox:SetText(M(price)) end
@@ -1367,7 +1367,7 @@ function build.sell(match)
   if FF.tour then local t = {}; for _, d in ipairs(bags) do if FF.TourSells(d, fest) then t[#t + 1] = d end end bags, rest = t, {} end
   for _, d in ipairs(bags) do
     local x = d.x
-    d.c1, d.c2, d.score = tostring(d.n), x and M(x.minp or x.target) or "–", x and (x.minp or x.target) * d.n or 0
+    d.c1, d.c2, d.score = tostring(d.n), x and M(FF.SellNow(x)) or "–", x and FF.SellNow(x) * d.n or 0
     if x and (x.dir == 1 or x.dir == 2) then d.sub, d.subc = "fällt wohl, jetzt verkaufen", RED elseif x and x.dir >= 5 then d.sub, d.subc = "steigt wohl, warten", GREEN end
   end
   table.sort(bags, function(a, b) if a.score == b.score then return a.key < b.key end return a.score > b.score end)
@@ -2145,7 +2145,7 @@ local function addInfo(tt, id, link)
   tt:AddLine(" ")
   tt:AddDoubleLine("Market Goblin", "Stand " .. date(GetServerTime() - FF.Stand() > 86400 and "%d.%m. %H:%M" or "%H:%M", FF.Stand()), GOLD[1], GOLD[2], GOLD[3], GREY[1], GREY[2], GREY[3])
   if ench then
-    local sale = x and FF.Net(math.min(x.mkt, x.target)) or 0
+    local sale = x and FF.Net(FF.SellNow(x)) or 0
     row("Entzaubern bringt etwa", M(ench), ench > sale and GOLD or WHITE)
     row("Meist", (mat[2] == mat[3] and mat[2] or mat[2] .. "-" .. mat[3]) .. "x " .. (itemName(mat[1]) or "lädt …") .. " (" .. math.floor(mat[4] * 100 + 0.5) .. " %)", GREY)
     if x and x.sold > 0 then row("Besser", ench > sale and "entzaubern" or "verkaufen", ench > sale and GOLD or GREEN) end
@@ -2158,12 +2158,11 @@ local function addInfo(tt, id, link)
   local careful = x
   if x.safe and x.safe < x.target then careful = {}; for k, e in pairs(x) do careful[k] = e end; careful.target = x.safe end
   local fl = FF.Flip(id, 1, nil, careful)
-  if not fl then row("Verkaufen für", M(x.target)) end
-  if fl then
-    row("Kaufen bis", M(fl.max)); row("Verkaufen für", M(careful == x and not known and fl.target or x.target))
-    row("Flip-Gewinn", fl.profit > 0 and M(fl.profit) or "lohnt nicht", fl.profit > 0 and GOLD or GREY)
-    local dep = FF.DepositOne(id); if dep then row("Anzahlung", M(math.ceil(dep))) end
-    if fl.profit > 0 then row("Risiko", FF.RISK[fl.risk][1], FF.RCOLOR[fl.risk]) end
+  row("Heute verkaufen für", M(FF.SellNow(careful)), GOLD)
+  local dep = FF.DepositOne(id); if dep then row("Anzahlung", M(math.ceil(dep))) end
+  if fl and fl.profit > 0 and fl.buy <= fl.max then
+    row("Flip: kaufen bis", M(fl.max)); row("Flip: verkaufen für", M(fl.target)); row("Flip-Gewinn", M(fl.profit), GOLD)
+    row("Risiko", FF.RISK[fl.risk][1], FF.RCOLOR[fl.risk])
   end
   row((known or x.mixed) and "Verkäufe pro Tag (alle Varianten)" or "Verkäufe pro Tag", x.sold > 0 and tostring(x.sold) or "weniger als 1")
   local w, c = word(x); row("Prognose", w, c)
