@@ -925,7 +925,7 @@ local function readResults(isCommodity)
   if x and plain and x.sold and not atNeutral then
     x.wall = FF.Wall(t, x.sold); x.wallAt = GetTime(); FF.Depth(x, t, false, GetTime())
     local c = tab == "tips" and sel.tip
-    if c and x.wall and c.why ~= "Feiertag" and c.target > x.wall then c.target = x.wall; c.max = math.min(c.max, math.floor(FF.Net(x.wall) / 1.15)); c.gain = FF.Net(x.wall) - c.buy end
+    if c and x.wall and c.why ~= "Feiertag" and c.target > x.wall then c.target = x.wall; c.max = math.min(c.max, math.floor(FF.Net(x.wall) / FF.MARGIN)); c.gain = FF.Net(x.wall) - c.buy end
   end
   if tab == "sell" and priceBox:GetText() == "" then
     -- billigstes Angebot unterbieten; einen einzelnen Ausreißer unter 80 % des Marktwerts ignorieren
@@ -1374,7 +1374,7 @@ local function strip()
   end
 end
 
-local EMPTY = { tips = "Gerade lohnt sich nichts sicher genug. Schau später noch einmal.", flips = "Gerade keine Flips mit diesen Filtern.", vendor = "Gerade ist nichts billiger als beim Händler.", buy = "Die Liste ist leer. Lege Items über „Auf die Einkaufsliste“ hinein.", sell = "Nichts Verkäufliches in den Taschen.", craft = "Kein Rezept gefunden.", chart = "Kein Item gefunden.", book = "Noch keine Verkäufe. Sie zählen ab jetzt, sobald du die Post abholst.", news = "Gerade keine Neuigkeiten." }
+local EMPTY = { tips = "Gerade lohnt sich nichts sicher genug. Schau später noch einmal.", flips = "Gerade lohnt sich kein Flip. Der Dauer-Scan sucht weiter.", vendor = "Gerade ist nichts billiger als beim Händler.", buy = "Die Liste ist leer. Lege Items über „Auf die Einkaufsliste“ hinein.", sell = "Nichts Verkäufliches in den Taschen.", craft = "Kein Rezept gefunden.", chart = "Kein Item gefunden.", book = "Noch keine Verkäufe. Sie zählen ab jetzt, sobald du die Post abholst.", news = "Gerade keine Neuigkeiten." }
 refresh = function(first)
   if not db or not f:IsShown() then return end
   for k, b in pairs(tabs) do b.bg:SetShown(k == tab); color(b.label, k == tab and WHITE or SOFT) end
@@ -1459,7 +1459,6 @@ L1:SetScript("OnClick", function()
     local t = { { "Taste für den gelben Knopf" } }
     for _, k in ipairs(FF.KEYS) do t[#t + 1] = { k[2], function() db.key = k[1]; FF.SetKey(); refresh() end, db.key == k[1] } end
     t[#t + 1] = { "Automatik" }
-    t[#t + 1] = { db.automail and "Post von allein abholen: an" or "Post von allein abholen: aus", function() db.automail = not db.automail end, db.automail }
     t[#t + 1] = { db.autoscan and "Dauer-Scan: an" or "Dauer-Scan: aus", function() db.autoscan = not db.autoscan; if db.autoscan and atAH then FF.armed = true; FF.LoopScan(1) end end, db.autoscan }
     menu(L1, t)
   elseif tab == "flips" or tab == "sell" or tab == "vendor" then startScan()
@@ -1958,12 +1957,6 @@ function E.MAIL_SHOW()
     mailBtn:SetPoint("BOTTOMLEFT", MailFrame, "TOPLEFT", 60, 4)
   end
   stopMail()
-  -- von allein abholen, sobald Auktionspost da ist; die Briefe kommen oft erst kurz nach dem Öffnen an
-  local begun
-  for _, t in ipairs({ 0.5, 1.5, 3 }) do C_Timer.After(t, function()
-    if begun or not mailOpen or taking or not db.automail then return end
-    for i = 1, (GetInboxNumItems()) do if auctionMail(i) then begun = true; mailBtn:GetScript("OnClick")(mailBtn) return end end
-  end) end
 end
 function E.MAIL_CLOSED() mailOpen, taking = false, false end
 local queued
