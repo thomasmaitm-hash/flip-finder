@@ -311,7 +311,8 @@ local function query(d, try)
   C_Timer.After(8, function() if waiting() and not readHeld(d) then s.busy, s.late = nil, true; draw() end end)
   send(function() AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false) end)
 end
-local function fresh(d) local L = slot(d).L; return L and GetTime() - L.at < 180 and L or nil end
+-- Ausrüstung besteht aus einzelnen Auktionen, die schnell weg sind: Diese Angebote gelten nur kurz als aktuell
+local function fresh(d, max) local L = slot(d).L; return L and GetTime() - L.at < (max or L.commodity and 180 or 45) and L or nil end
 function FF.Busy() return scan ~= nil and not FF.pause or stage ~= nil or pending ~= nil end
 -- Angebote der Karten im Hintergrund prüfen, damit echte Preise dastehen und ein Klick reicht
 FF.depth, FF.queue, FF.rush = {}, {}, {}
@@ -353,12 +354,33 @@ function FF.Seen(keys, price, qty)
       if L and L.all[1] and L.all[1][1] == price then
         local n = 0
         for _, o in ipairs(L.all) do n = n + o[2] end
-        if n == qty then L.at = GetTime() end
+        -- bei Ausrüstung kann es trotz gleichem Preis schon eine andere Auktion sein
+        if n == qty and L.commodity then L.at = GetTime() end
       elseif L and price then L.at, s.tried, done[key] = -1e6, nil, nil
       elseif price and s.seen and s.seen ~= price then s.tried, done[key] = nil, nil end
       s.seen = price
     end
   end
+end
+-- Der nächste Kauf wird laufend nachgeprüft, damit kein verkauftes Angebot dasteht; die zwei dahinter etwas seltener
+function FF.Keep()
+  if not atAH or page ~= "buy" or not f:IsShown() or stage or pending or FF.probe or FF.more or not FF.next then return end
+  local now, pick = GetTime(), nil
+  for i, d in ipairs(FF.ahead or {}) do
+    local L = slot(d).L
+    local wait = (i == 1 and 4 or 12) * (L and L.commodity and 2 or 1)
+    if L and now - L.at > wait and now - (slot(d).kept or 0) > wait then pick = d break end
+  end
+  if not pick or not mayAsk(true) or not AH.IsThrottledMessageSystemReady() then return end
+  local s = slot(pick)
+  local key = pick.itemKey or s.itemKey or FF.KeyOf(pick.id)
+  if not key or not AH.GetItemKeyInfo(key) then return end
+  s.kept, s.itemKey, asked[pick.key], asksMade[#asksMade + 1] = now, key, pick, now
+  AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false)
+end
+function FF.KeepLoop(id)
+  if not atAH or id ~= FF.keepId then return end
+  FF.Keep(); C_Timer.After(0.5, function() FF.KeepLoop(id) end)
 end
 function FF.QueryOwned() if atAH then C_Timer.After(0.2, function() if atAH then AH.QueryOwnedAuctions({}) end end) end end
 
@@ -408,7 +430,7 @@ local function buy(d)
   if not atAH or stage then return end
   -- Bei Handelsware nennt das Spiel vor dem Kauf ohnehin den heutigen Preis; da reichen auch ältere Angebote für den ersten Klick
   local old = slot(d).L
-  local L, n = fresh(d) or old and old.commodity and old.offers[1] and old or nil, amount(d)
+  local L, n = fresh(d, 180) or old and old.commodity and old.offers[1] and old or nil, amount(d)
   if not L then query(d); draw() return end
   local sum, got = FF.CostFor(L.offers, n)
   if got < 1 then return end
@@ -480,7 +502,7 @@ function FF.Waited(d)
   return FF.readyKey == d.key and " Es lag seit " .. math.floor(GetTime() - FF.readyAt) .. " s bereit." or ""
 end
 function FF.EndBatch()
-  if stage.n > 0 then bought() else local d = stage.d; stage = nil; say("Der Kauf hat nicht geklappt. Der Preis wird neu geladen." .. FF.Waited(d)); slot(d).L = nil; query(d); draw() end
+  if stage.n > 0 then bought() else local d = stage.d; stage = nil; say("Der Kauf hat nicht geklappt. Der Preis wird neu geladen." .. FF.Waited(d)); slot(d).L = nil; query(d); refresh() end
 end
 -- Handelsware kommt als ein Bündel ins Auktionshaus, Ausrüstung Stück für Stück. Welche Art es ist, sagt das Spiel
 -- für genau das Item in der Tasche; die Antwort der Preissuche zählt nur, wenn es das nicht weiß
@@ -1399,16 +1421,23 @@ local function deals()
 end
 -- Was die Kauftaste als Nächstes kauft: geprüft, mit Gewinn, kein hohes Risiko
 function FF.NextDeal(all)
+  local at, e1, o1
+  FF.ahead = {}
   for i, e in ipairs(all) do
     if e.risk < 3 and not e.d.no then
       local L = fresh(e.d)
       if L and L.offers[1] then
         local n = amount(e.d)
         local o = FACE[e.d.kind](e.d, n)
-        if o.btn == "Kaufen" and o.style == "gold" and not o.bad and not o.warn then return i, e, o end
+        if o.btn == "Kaufen" and o.style == "gold" and not o.bad and not o.warn then
+          if not at then at, e1, o1 = i, e, o end
+          FF.ahead[#FF.ahead + 1] = e.d
+          if #FF.ahead >= 3 then break end
+        end
       end
     end
   end
+  return at, e1, o1
 end
 local function listSection(l, i)
   local e = add("head", { text = l.name, n = nil, id = "l" .. i, color = "text", link = { l.build and "Fertig, entfernen" or "Ausblenden", function() cancelQuote(); open = nil; if l.build then FF.RemoveList(i) else l.open = nil end refresh() end } })
@@ -1510,7 +1539,7 @@ function BUILD.buy()
   for pass = 0, 2 do -- ganz frische Funde, dann Händlerware: der Gewinn ist sicher, und die Menge steht erst nach der Prüfung fest
     for _, e in ipairs(all) do
       local s2 = slot(e.d)
-      if (pass == 0 and rushed(e.d) or pass > 0 and not rushed(e.d) and (e.d.kind == "vendor") == (pass == 1)) and atAH and e.d.ask and not fresh(e.d) and not (s2.tried and now - s2.tried < 120) and #queue < 40 then queue[#queue + 1] = e.d end
+      if (pass == 0 and rushed(e.d) or pass > 0 and not rushed(e.d) and (e.d.kind == "vendor") == (pass == 1)) and atAH and e.d.ask and not fresh(e.d) and not (s2.tried and now - s2.tried < (s2.L and not s2.L.commodity and 40 or 120)) and #queue < 40 then queue[#queue + 1] = e.d end
     end
   end
   FF.queue = queue
@@ -2229,12 +2258,14 @@ function E.AUCTION_HOUSE_SHOW()
   -- andere Addons legen ihre Reiter teils erst etwas später an
   for _, t in ipairs({ 0.1, 0.5, 1.5, 3 }) do C_Timer.After(t, function() if atAH then placeTab() end end) end
   FF.QueryOwned()
-  if db.autoscan and not atNeutral then C_Timer.After(0.5, function() startScan(true) end); FF.LoopScan(3) end
+  if db.autoscan and not atNeutral then C_Timer.After(0.5, function() startScan(true) end); FF.LoopScan(3)
+    FF.keepId = (FF.keepId or 0) + 1; FF.KeepLoop(FF.keepId) end
 end
 function E.PLAYER_REGEN_ENABLED() FF.SetKey() end
 function E.AUCTION_HOUSE_CLOSED()
   atAH = false; FF.queue, FF.probe, FF.depth, asked = {}, nil, {}, {}
   FF.greens, FF.scanned, FF.find, FF.next, FF.rang, FF.loopId = nil, nil, nil, nil, nil, (FF.loopId or 0) + 1
+  FF.ahead, FF.keepId = nil, (FF.keepId or 0) + 1
   pending, scan, stage, FF.full, FF.pause, lastQuick, FF.round = nil, nil, nil, nil, nil, nil, nil
   for _, s in pairs(slots) do s.L, s.busy, s.tried, s.want = nil, nil, nil, nil end -- beim nächsten Besuch steht wieder die volle Menge da
   f:Hide()
@@ -2297,7 +2328,8 @@ end
 function E.AUCTION_HOUSE_SHOW_ERROR()
   local s = stage
   if not s then return end
-  if s.batch then C_Timer.After(s.left <= 1 and 0.3 or 1.5, function() if stage == s then FF.EndBatch() end end) return end
+  s.errs = (s.errs or 0) + 1
+  if s.batch then C_Timer.After(s.errs >= s.left and 0.1 or 1.5, function() if stage == s then FF.EndBatch() end end) return end
   stage = nil
   if not s.post then slot(s.d).L = nil; query(s.d) end
   refresh()
