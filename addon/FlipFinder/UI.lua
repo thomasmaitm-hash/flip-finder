@@ -314,13 +314,13 @@ end
 local function fresh(d) local L = slot(d).L; return L and GetTime() - L.at < 180 and L or nil end
 function FF.Busy() return scan ~= nil and not FF.pause or stage ~= nil or pending ~= nil end
 -- Angebote der Karten im Hintergrund prüfen, damit echte Preise dastehen und ein Klick reicht
-FF.depth, FF.queue = {}, {}
+FF.depth, FF.queue, FF.rush = {}, {}, {}
 -- Das Spiel erlaubt etwa 100 Abfragen in der Minute. Der Hintergrund nimmt höchstens 80, damit ein Kauf nie warten muss
 local asksMade = {}
-local function mayAsk()
+local function mayAsk(urgent) -- 30 davon bleiben für ganz frische Funde frei
   local now = GetTime()
   while asksMade[1] and now - asksMade[1] > 60 do table.remove(asksMade, 1) end
-  return #asksMade < 80
+  return #asksMade < (urgent and 80 or 50)
 end
 function FF.Probe()
   if FF.probing then return end
@@ -331,7 +331,7 @@ function FF.Probe()
     local p, now = FF.probe, GetTime()
     if p and now - p.at < 5 then FF.Probe() return end
     FF.probe = nil
-    if FF.Busy() or FF.more and now - FF.more.at < 3 or FF.find and FF.find.busy or not mayAsk() or not AH.IsThrottledMessageSystemReady() then FF.Probe() return end
+    if FF.Busy() or FF.more and now - FF.more.at < 3 or FF.find and FF.find.busy or not mayAsk(FF.queue[1] and GetTime() - (FF.rush[FF.queue[1].id] or -99) < 60) or not AH.IsThrottledMessageSystemReady() then FF.Probe() return end
     local d = table.remove(FF.queue, 1)
     local key = d.itemKey or slot(d).itemKey or FF.KeyOf(d.id)
     if key and AH.GetItemKeyInfo(key) and not fresh(d) then
@@ -341,6 +341,8 @@ function FF.Probe()
     FF.Probe()
   end)
 end
+-- Waren, deren Preis gerade erst unter den Höchstpreis gefallen ist: Sie werden vor allen anderen geprüft
+local function rushed(d) local at = FF.rush[d.id]; return at and GetTime() - at < 60 end
 -- Der schnelle Blick kennt den neuesten Preis: Passt er nicht mehr zu den geprüften Angeboten, wird sofort neu geprüft;
 -- ist alles unverändert, gelten sie weiter und müssen nicht noch einmal abgefragt werden
 function FF.Seen(keys, price, qty)
@@ -473,8 +475,12 @@ function FF.BatchDone(auction)
   if s.left <= 0 then FF.EndBatch() end
 end
 -- Alles gemeldet oder zu lange gewartet: verbuchen, was wirklich gekauft wurde
+-- nach einem verpassten Kauf: wie lange das Angebot schon bereitlag
+function FF.Waited(d)
+  return FF.readyKey == d.key and " Es lag seit " .. math.floor(GetTime() - FF.readyAt) .. " s bereit." or ""
+end
 function FF.EndBatch()
-  if stage.n > 0 then bought() else local d = stage.d; stage = nil; say("Der Kauf hat nicht geklappt. Der Preis wird neu geladen."); slot(d).L = nil; query(d); draw() end
+  if stage.n > 0 then bought() else local d = stage.d; stage = nil; say("Der Kauf hat nicht geklappt. Der Preis wird neu geladen." .. FF.Waited(d)); slot(d).L = nil; query(d); draw() end
 end
 -- Handelsware kommt als ein Bündel ins Auktionshaus, Ausrüstung Stück für Stück. Welche Art es ist, sagt das Spiel
 -- für genau das Item in der Tasche; die Antwort der Preissuche zählt nur, wenn es das nicht weiß
@@ -1244,6 +1250,26 @@ local function hit(id, name)
   name = name or itemName(id)
   return name ~= nil and name:lower():find(filter, 1, true) ~= nil
 end
+-- Bis zu welchem Preis sich eine Ware überhaupt lohnen kann (Auktionshaus, Händler oder Entzaubern), für alle Waren auf einmal
+-- und höchstens alle 20 Sekunden gerechnet. Damit reicht sonst ein Vergleich, statt jedes Mal tausende Waren durchzurechnen
+local limits = {}
+local function limitOf(id, x, level)
+  local top, shop = 0, db.vendor[id] or 0
+  if x and x.bar and x.sold >= 1 and x.dir ~= 1 then top = x.bar * FF.CHEAP end
+  if shop > FF.MIN then top = math.max(top, shop - FF.MIN) end
+  if db.melt then local _, max = FF.Melt(id, level); if max then top = math.max(top, max * 1.03) end end
+  return top
+end
+function FF.Limits()
+  local now = GetTime()
+  local stamp = FF.key .. FF.Stand() .. tostring(db.melt) .. tostring(FF.vendorLeft == nil) .. tostring(FF.vendorDone)
+  if limits.stamp ~= stamp or limits.items ~= FF.items or limits.rows ~= FF.scanned or now - limits.at > (FF.vendorLeft and 3 or 20) then
+    limits = { stamp = stamp, items = FF.items, rows = FF.scanned, at = now, id = {}, row = {} }
+    for id, x in pairs(FF.items) do local top = limitOf(id, x); if top > 0 then limits.id[id] = top end end
+    for k, v in pairs(FF.scanned or {}) do local top = limitOf(v.key.itemID, nil, v.key.itemLevel); if top > 0 then limits.row[k] = top end end
+  end
+  return limits.id, limits.row
+end
 local function gone(key) local at = done[key]; return at and GetTime() - at < 900 end
 -- Gold, das für eine Ware noch ausgegeben werden darf; was davon schon auf Lager liegt, zählt mit
 local function room(id, price)
@@ -1265,6 +1291,7 @@ local SORTS = {
 -- alles, was sich gerade zu kaufen lohnt
 local function deals()
   local out, money = {}, GetMoney()
+  local top, topRow = FF.Limits()
   local function put(d, gain, n, risk) d.ask, d.buy = not d.no, true; d.n = n; if fresh(d) then n = amount(d) end out[#out + 1] = { d = d, gain = gain, n = n, risk = risk, sure = fresh(d) ~= nil or (d.x.nextAt ~= nil) } end
   -- Entzaubern nur, wenn es mehr bringt als der Händler, der sicher zahlt
   local flips = {}
@@ -1275,7 +1302,7 @@ local function deals()
   end
   for id, x in pairs(FF.items) do
     local key = "f" .. id
-    if x.usual and not x.none and x.minp <= money and not gone(key) then
+    if x.usual and not x.none and x.minp <= (top[id] or 0) and x.minp <= money and not gone(key) then
       local fl = FF.Flip(id, 1)
       -- zahlt der Händler mindestens so viel, wie im Auktionshaus übrig bleibt, steht die Ware nur dort
       local shop = db.vendor[id] or 0
@@ -1310,12 +1337,12 @@ local function deals()
     put(d, each, 1, 0)
   end
   for _, v in ipairs(FF.VendorStock()) do
-    local price = not v.no and db.vendor[v.id]
+    local price = not v.no and v.x.minp <= (top[v.id] or 0) and db.vendor[v.id]
     if price and v.x.minp < price and not melt(v.id, v.x.minp) and hit(v.id) then shopDeal({ key = "v" .. v.id, id = v.id, x = v.x }, price) end
   end
   if atAH and not atNeutral and FF.scanned then
     for k, r in pairs(FF.scanned) do
-      local price = db.vendor[r.key.itemID]
+      local price = r.minp <= (topRow[k] or 0) and db.vendor[r.key.itemID]
       if price and price - r.minp >= FF.MIN and not melt(r.key.itemID, r.minp, r.key.itemLevel) then
         local info = AH.GetItemKeyInfo(r.key)
         if hit(r.key.itemID, info and info.itemName) then shopDeal({ key = "vg" .. k, id = r.key.itemID, itemKey = r.key, name = info and info.itemName, icon = info and info.iconFileID, green = true, x = { minp = r.minp, mkt = r.minp, target = r.minp, sold = 0, dir = 0, lo = 0, hi = 0, qty = r.qty, rare = true } }, price) end
@@ -1341,10 +1368,10 @@ local function deals()
     put(d, each, 1, d.risk)
   end
   if db.melt then
-    for id, x in pairs(FF.items) do if not flips[id] and hit(id) then enchDeal({ key = "e" .. id, id = id, x = x }) end end
+    for id, x in pairs(FF.items) do if x.minp <= (top[id] or 0) and not flips[id] and hit(id) then enchDeal({ key = "e" .. id, id = id, x = x }) end end
     if atAH and not atNeutral and FF.scanned then
       for k, r in pairs(FF.scanned) do
-        if r.minp > 0 and FF.Melt(r.key.itemID, r.key.itemLevel) then
+        if r.minp > 0 and r.minp <= (topRow[k] or 0) and FF.Melt(r.key.itemID, r.key.itemLevel) then
           local info = AH.GetItemKeyInfo(r.key)
           if hit(r.key.itemID, info and info.itemName) then enchDeal({ key = "eg" .. k, id = r.key.itemID, itemKey = r.key, name = info and info.itemName, icon = info and info.iconFileID, green = true, x = { minp = r.minp, mkt = r.minp, target = r.minp, sold = 0, dir = 0, lo = 0, hi = 0, qty = r.qty, rare = true } }, r.key.itemLevel) end
         end
@@ -1446,6 +1473,7 @@ function BUILD.buy()
   local at, nxt = nil, nil
   if atAH then at, nxt = FF.NextDeal(all) end
   FF.next = nxt and nxt.d or nil
+  if nxt and FF.readyKey ~= nxt.d.key then FF.readyKey, FF.readyAt = nxt.d.key, now end
   local key = FF.KeyName()
   if nxt then
     local to = nxt.d.kind == "vendor" and "für den Händler" or nxt.d.kind == "ench" and "zum Entzaubern" or "fürs Auktionshaus"
@@ -1479,10 +1507,10 @@ function BUILD.buy()
       end
     end
   end
-  for pass = 1, 2 do -- Händlerware zuerst: der Gewinn ist sicher, und die Menge steht erst nach der Prüfung fest
+  for pass = 0, 2 do -- ganz frische Funde, dann Händlerware: der Gewinn ist sicher, und die Menge steht erst nach der Prüfung fest
     for _, e in ipairs(all) do
       local s2 = slot(e.d)
-      if (e.d.kind == "vendor") == (pass == 1) and atAH and e.d.ask and not fresh(e.d) and not (s2.tried and now - s2.tried < 120) and #queue < 40 then queue[#queue + 1] = e.d end
+      if (pass == 0 and rushed(e.d) or pass > 0 and not rushed(e.d) and (e.d.kind == "vendor") == (pass == 1)) and atAH and e.d.ask and not fresh(e.d) and not (s2.tried and now - s2.tried < 120) and #queue < 40 then queue[#queue + 1] = e.d end
     end
   end
   FF.queue = queue
@@ -1800,35 +1828,40 @@ end
 local GROUPS, ONCE, QUICK = { 7, 0, 5, 15, 9, 1, 12, 13, 3, 6, 11, 16, 4, 2 }, 100, 500
 -- die aussichtsreichsten Waren zuerst: wie nah der letzte Preis an dem liegt, ab dem sich ein Kauf lohnt
 function FF.Hot()
-  local t, fest = {}, FF.Fest and FF.Fest() or {}
-  local function near(id, minp, level) -- Preis im Verhältnis zu dem, was Entzaubern hergibt
-    if not db.melt then return 99 end
-    local _, max = FF.Melt(id, level)
-    return max and max > 0 and minp / max or 99
-  end
+  local all, t, fest = {}, {}, FF.Fest and FF.Fest() or {}
+  local top, topRow = FF.Limits()
   for id, x in pairs(FF.items) do
-    local score, shop = 99, db.vendor[id] or 0
     if x.minp and x.minp > 0 then
-      if x.bar and x.sold >= 1 and x.dir ~= 1 then score = x.minp / (x.bar * FF.CHEAP) end
-      if shop > FF.MIN then score = math.min(score, x.minp / (shop - FF.MIN)) end
-      if db.merchant[id] then score = math.min(score, x.minp / db.merchant[id]) end
+      local score = top[id] and x.minp / top[id] or 99
+      if db.own and db.merchant[id] then score = math.min(score, x.minp / db.merchant[id]) end
       if fest[id] then score = math.min(score, 1) end
-      score = math.min(score, near(id, x.minp))
-    end
-    if score < 2.5 then
-      local key = FF.KeyOf(id)
-      if key then t[#t + 1] = { id = id, key = key, score = score } end
+      if score < 2.5 then all[#all + 1] = { id = id, score = score } end
     end
   end
   -- Ausrüstung mit Zusatz, die der letzte ganze Durchgang gesehen hat
   for k, v in pairs(FF.scanned or {}) do
-    local id = v.key.itemID
-    local shop = db.vendor[id] or 0
-    local score = math.min(near(id, v.minp, v.key.itemLevel), shop > FF.MIN and v.minp / (shop - FF.MIN) or 99)
-    if score < 1.5 then t[#t + 1] = { id = id, key = v.key, v = k, score = score } end
+    local score = topRow[k] and v.minp / topRow[k] or 99
+    if score < 1.5 then all[#all + 1] = { id = v.key.itemID, key = v.key, v = k, score = score } end
   end
-  table.sort(t, function(a, b) if a.score == b.score then if a.id == b.id then return (a.v or "") < (b.v or "") end return a.id < b.id end return a.score < b.score end)
-  while #t > QUICK do table.remove(t) end
+  table.sort(all, function(a, b) if a.score == b.score then if a.id == b.id then return (a.v or "") < (b.v or "") end return a.id < b.id end return a.score < b.score end)
+  -- höchstens 200 Plätze für das, was schon billig genug ist; der Rest gehört Waren, die kurz davor stehen
+  local cheap, rest = 0, {}
+  for _, e in ipairs(all) do
+    if e.score <= 1 then cheap = cheap + 1 end
+    if e.score > 1 or cheap <= 200 then
+      if #t < QUICK - 100 then
+        e.key = e.key or FF.KeyOf(e.id)
+        if e.key then t[#t + 1] = e end
+      else rest[#rest + 1] = e end
+    end
+  end
+  -- die letzten 100 Plätze wechseln jede Runde, so kommen nach und nach alle anderen aussichtsreichen Waren dran
+  local from = #rest > 100 and (FF.round or 0) * 100 % #rest or 0
+  for i = 1, math.min(100, #rest) do
+    local e = rest[(from + i - 1) % #rest + 1]
+    e.key = e.key or FF.KeyOf(e.id)
+    if e.key then t[#t + 1] = e end
+  end
   return t
 end
 -- schickt die nächste Abfrage des schnellen Blicks ab
@@ -1861,7 +1894,7 @@ local function startScan(now)
       end
       hot = t
     end
-    scan = { hot = hot, total = total, part = 1, p = {}, q = {}, n = 0, v = {}, at = GetTime() }
+    scan = { hot = hot, total = total, begun = GetTime(), part = 1, p = {}, q = {}, n = 0, v = {}, at = GetTime() }
     send(function() if scan and scan.hot then askHot() end end)
   else
     lastQuick = lastQuick or GetTime()
@@ -1890,7 +1923,7 @@ function FF.StopScan() scan = nil; if db.autoscan and atAH then FF.LoopScan() en
 function FF.ScanText()
   if not atAH then return "Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." end
   if atNeutral then return "" end
-  if scan and scan.hot then return (db.hotonly and "Runde " .. (FF.round or 0) + 1 .. ": prüft die " or "Prüft die ") .. scan.total .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
+  if scan and scan.hot then return (db.hotonly and "Runde " .. (FF.round or 0) + 1 .. (FF.took and " (letzte " .. math.ceil(FF.took) .. " s)" or "") .. ": prüft die " or "Prüft die ") .. scan.total .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
   if #FF.queue > 0 then return "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") end
   if FF.full then return "Die aussichtsreichsten Waren sind geprüft. Im Hintergrund folgt der Rest: " .. FF.full.part .. " von " .. #GROUPS end
   if db.autoscan and db.hotonly then return "Runde " .. (FF.round or 0) .. " fertig, gleich beginnt die nächste." end
@@ -1905,7 +1938,7 @@ function FF.MorePages(ready)
   if stage and (FF.held or 0) < 50 then FF.held = (FF.held or 0) + 1; C_Timer.After(0.2, again) return end
   FF.held = 0
   -- Funde prüfen geht vor, erst danach steht die richtige Menge da. Der Scan wartet dafür nur kurz
-  if page == "buy" and #FF.queue > 0 and f:IsShown() and (scan.rest or 0) < (scan.hot and 25 or 75) then
+  if page == "buy" and #FF.queue > 0 and f:IsShown() and (scan.rest or 0) < (not scan.hot and 75 or rushed(FF.queue[1]) and 20 or 5) then
     scan.rest = (scan.rest or 0) + 1; FF.pause = true; FF.Probe()
     C_Timer.After(0.2, again) return
   end
@@ -1924,7 +1957,7 @@ function FF.LoopScan(wait)
       FF.pause = nil
       if scan.hot then scan = nil; lastQuick = GetTime() else FF.GroupDone() end
     end
-    local held = #FF.queue > 0 and (FF.waited or 0) < 16
+    local held = #FF.queue > 0 and (not db.hotonly or rushed(FF.queue[1])) and (FF.waited or 0) < 16
     if scan or stage or FF.find or not f:IsShown() or held then FF.waited = (FF.waited or 0) + (held and 1 or 0); FF.LoopScan(0.5) else FF.waited = 0; startScan(); FF.LoopScan(21) end
   end)
 end
@@ -1991,12 +2024,14 @@ local function scanStep(results)
         if FF.scanned and (s.v[k] or hits * 2 >= to - from) then FF.scanned[k] = s.v[k] end
         if s.v[k] then FF.Seen({ "vg" .. k, "eg" .. k, "fg" .. k }, s.v[k].minp, s.v[k].qty) end
       elseif p then
+        local cap = FF.Limits()[id] or 0
+        if p <= cap and (x.none or x.minp ~= p) and (FF.round or 0) > 0 then FF.rush[id] = GetTime() end
         x.none, x.qty, FF.low[id] = nil, s.q[id], p
         FF.Seen({ "f" .. id, "v" .. id, "e" .. id, "t" .. id, "h" .. id }, p, s.q[id])
       elseif hits * 2 >= to - from then x.none = true end
     end
     FF.Merge(FF.items, s.p, GetTime()); FF.rev = (FF.rev or 0) + 1
-    if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick, FF.round = nil, GetTime(), (FF.round or 0) + 1 end
+    if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick, FF.round, FF.took = nil, GetTime(), (FF.round or 0) + 1, GetTime() - s.begun end
     if stage then draw() else refresh() end
     if scan then FF.MorePages() else FF.LoopScan(fullDue() and 1 or db.hotonly and 0.3 or 20) end
     return
@@ -2244,10 +2279,10 @@ function E.COMMODITY_PRICE_UPDATED(_, total)
   local d = stage.d
   local top = d.kind == "vendor" and d.price - FF.MIN or d.kind == "ench" and d.max or d.kind == "flip" and d.fl and d.fl.max or d.kind == "fest" and d.c.max
   if top and total > stage.max and total > top * stage.n then
-    cancelQuote(); say("Jemand war schneller, der Rest von " .. nameOf(d) .. " ist zu teuer."); slot(d).L = nil; query(d); refresh()
+    cancelQuote(); say("Jemand war schneller, der Rest von " .. nameOf(d) .. " ist zu teuer." .. FF.Waited(d)); slot(d).L = nil; query(d); refresh()
   else stage.ask = true; draw() end
 end
-local function failed(t) if stage and stage.quote then local d = stage.d; stage = nil; say(t); slot(d).L = nil; query(d); refresh() end end
+local function failed(t) if stage and stage.quote then local d = stage.d; stage = nil; say(t .. FF.Waited(d)); slot(d).L = nil; query(d); refresh() end end
 function E.COMMODITY_PRICE_UNAVAILABLE() failed("Dieses Angebot ist weg. Der Preis wird neu geladen.") end
 function E.COMMODITY_PURCHASE_FAILED() failed("Der Kauf hat nicht geklappt. Der Preis wird neu geladen.") end
 function E.COMMODITY_PURCHASE_SUCCEEDED() if stage and stage.quote then bought() end end
