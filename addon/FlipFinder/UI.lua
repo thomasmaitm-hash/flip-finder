@@ -1206,7 +1206,7 @@ local function deals()
   local function put(d, gain, n, risk) d.ask, d.buy = not d.no, true; d.n = n; if fresh(d) then n = amount(d) end out[#out + 1] = { d = d, gain = gain, n = n, risk = risk, sure = fresh(d) ~= nil or (d.x.nextAt ~= nil) } end
   for id, x in pairs(FF.items) do
     local key = "f" .. id
-    if x.usual and x.minp <= money and not gone(key) then
+    if x.usual and not x.none and x.minp <= money and not gone(key) then
       local fl = FF.Flip(id, 1)
       -- zahlt der Händler mindestens so viel, wie im Auktionshaus übrig bleibt, steht die Ware nur dort
       local shop = db.vendor[id] or 0
@@ -1230,7 +1230,7 @@ local function deals()
   -- der Händler zahlt mehr: kein Risiko, deshalb so viel wie da ist
   local function shopDeal(d, price)
     local x = d.x
-    if gone(d.key) or x.minp <= 0 or price - x.minp < FF.MIN or x.minp > money then return end
+    if gone(d.key) or x.none or x.minp <= 0 or price - x.minp < FF.MIN or x.minp > money then return end
     d.kind, d.price = "vendor", price
     d.tip = function(L) local n, gold = 0, GetMoney(); for _, o in ipairs(L.offers) do local k = math.min(o[2], math.floor(gold / o[1])); if o[1] > price - FF.MIN or k < 1 then break end n, gold = n + k, gold - k * o[1] end return n end
     -- Rangfolge nach dem wirklichen Gewinn der ganzen Menge, nicht nach dem billigsten Stück
@@ -1370,7 +1370,7 @@ local to = nxt.d.kind == "vendor" and "für den Händler" or "fürs Auktionshaus
   FF.queue = queue
   if #queue > 0 then FF.Probe() end
   if #all == 0 then
-    add("text", { text = filter ~= "" and "Nichts davon lohnt sich gerade." or atAH and (scan and "Market Goblin liest gerade das Auktionshaus. Gleich stehen hier die Funde." or "Gerade ist nichts billig genug. Market Goblin sucht weiter und meldet sich, sobald etwas auftaucht.") or "In den stündlichen Preisen ist gerade nichts billig genug. Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." })
+    add("text", { text = filter ~= "" and "Nichts davon lohnt sich gerade." or atAH and (scan and "Market Goblin prüft gerade die Preise. Gleich stehen hier die Funde." or "Gerade ist nichts billig genug. Market Goblin sucht weiter und meldet sich, sobald etwas auftaucht.") or "In den stündlichen Preisen ist gerade nichts billig genug. Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." })
     if next(FF.Known()) and filter == "" then add("chips", { items = { { "Stattdessen etwas herstellen", false, function() FF.Go("make") end } } }) end
   end
   -- für den eigenen Verbrauch
@@ -1584,7 +1584,7 @@ end
 function MOREPAGE.set()
   local function switch(k, text, sub, fn) add("row", { id = k, text = text, sub = sub, on = db[k] and true or false, set = function(v) db[k] = v; if fn then fn(v) end end }) end
   switch("auto", "Mit dem Auktionshaus öffnen", "Market Goblin geht sofort auf, wenn du den Auktionator ansprichst.")
-  switch("autoscan", "Laufend nach Angeboten suchen", "Liest das Auktionshaus immer wieder neu, solange das Fenster offen ist.", function(v) if v and atAH then FF.LoopScan(1) end end)
+  switch("autoscan", "Laufend nach Angeboten suchen", "Prüft die aussichtsreichsten Waren immer wieder neu, solange das Fenster offen ist.", function(v) if v and atAH then FF.LoopScan(1) end end)
   switch("sound", "Ton bei einem Fund", "Spielt einen Ton, sobald etwas Günstiges geprüft ist.")
   switch("risk", "Auch hohes Risiko zeigen", "Grüne Ausrüstung mit Zusatz wie „des Bären“. Die Kauftaste kauft sie nie.")
   local keys, dur, set = {}, {}, {}
@@ -1678,40 +1678,101 @@ function FF.SetKey()
 end
 
 -- ---------- Suchen und laufend scannen ----------
-local function startScan()
+-- Zwei Arten: Der schnelle Blick fragt nur Waren ab, bei denen Gewinn möglich ist, 100 auf einmal (mehr erlaubt das Spiel nicht).
+-- Der ganze Bestand kommt höchstens alle 20 Minuten dran, eine Warengruppe nach der anderen, dazwischen wieder der schnelle Blick.
+local GROUPS, ONCE, QUICK = { 7, 0, 5, 15, 9, 1, 12, 13, 3, 6, 11, 16, 4, 2 }, 100, 500
+-- die aussichtsreichsten Waren zuerst: wie nah der letzte Preis an dem liegt, ab dem sich ein Kauf lohnt
+function FF.Hot()
+  local t, fest = {}, FF.Fest and FF.Fest() or {}
+  for id, x in pairs(FF.items) do
+    local score, shop = 99, db.vendor[id] or 0
+    if x.minp and x.minp > 0 then
+      if x.bar and x.sold >= 1 and x.dir ~= 1 then score = x.minp / (x.bar * FF.CHEAP) end
+      if shop > FF.MIN then score = math.min(score, x.minp / (shop - FF.MIN)) end
+      if db.merchant[id] then score = math.min(score, x.minp / db.merchant[id]) end
+      if fest[id] then score = math.min(score, 1) end
+    end
+    if score < 2.5 then
+      local key = FF.KeyOf(id)
+      if key then t[#t + 1] = { id = id, key = key, score = score } end
+    end
+  end
+  table.sort(t, function(a, b) if a.score == b.score then return a.id < b.id end return a.score < b.score end)
+  while #t > QUICK do table.remove(t) end
+  return t
+end
+-- schickt die nächste Abfrage des schnellen Blicks ab
+local function askHot()
+  local keys, from = {}, (scan.part - 1) * ONCE
+  for i = from + 1, math.min(#scan.hot, from + ONCE) do keys[#keys + 1] = scan.hot[i].key end
+  scan.at = GetTime(); scan.p, scan.q = {}, {}
+  AH.SearchForItemKeys(keys, { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } })
+end
+local lastQuick
+local function fullDue()
+  if FF.full then return true end
+  local s = db.scans[db.set .. "-" .. faction]
+  return FF.scanned == nil or not s or GetServerTime() - s.ts > 1200
+end
+local function startScan(now)
   if not atAH or atNeutral or scan or FF.find then return end
-  scan = { p = {}, q = {}, n = 0, v = {} }; FF.pause = nil
-  send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
+  local hot = AH.SearchForItemKeys and (now == true or not lastQuick or GetTime() - lastQuick > 30 or not fullDue()) and FF.Hot() or {}
+  FF.pause = nil
+  if #hot > 0 then
+    scan = { hot = hot, part = 1, p = {}, q = {}, n = 0, v = {}, at = GetTime() }
+    send(function() if scan and scan.hot then askHot() end end)
+  else
+    lastQuick = lastQuick or GetTime()
+    FF.full = FF.full or { part = 1, p = {}, q = {}, v = {} }
+    scan = { p = {}, q = {}, v = {}, n = 0, at = GetTime() }
+    send(function()
+      if not scan or scan.hot then return end
+      scan.at = GetTime(); ownQuery = true
+      AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = { { classID = GROUPS[FF.full.part] } } })
+      ownQuery = false
+    end)
+  end
   FF.Head()
 end
 function FF.StopScan() scan = nil; if db.autoscan and atAH then FF.LoopScan() end end
 function FF.ScanText()
   if not atAH then return "Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." end
   if atNeutral then return "" end
-  if scan then return "Liest das Auktionshaus … " .. count(scan.n) .. " Waren" end
-  return #FF.queue > 0 and "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") or db.autoscan and "Sucht laufend nach günstigen Angeboten." or "Der Kreispfeil oben sucht neue Angebote."
+  if scan and scan.hot then return "Prüft die " .. #scan.hot .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
+  if #FF.queue > 0 then return "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") end
+  if FF.full then return "Die aussichtsreichsten Waren sind geprüft. Im Hintergrund folgt der Rest: " .. FF.full.part .. " von " .. #GROUPS end
+  return db.autoscan and "Sucht laufend nach günstigen Angeboten." or "Der Kreispfeil oben sucht neue Angebote."
 end
--- Nächste Seite holen. Ein Kauf geht vor, der Scan wartet so lange.
+-- Nächste Seite oder nächste 100 Waren holen. Ein Kauf geht vor, der Scan wartet so lange.
 function FF.MorePages(ready)
   if not scan or not atAH then return end
-  if stage and (FF.held or 0) < 20 then FF.held = (FF.held or 0) + 1; C_Timer.After(0.5, function() FF.MorePages() end) return end
+  scan.at = GetTime()
+  local s = scan
+  local function again() if scan == s then FF.MorePages() end end
+  if stage and (FF.held or 0) < 20 then FF.held = (FF.held or 0) + 1; C_Timer.After(0.5, again) return end
   FF.held = 0
-  -- Funde prüfen geht vor, erst danach steht die richtige Menge da. Der Scan wartet dafür höchstens 25 Sekunden je Durchgang
-  if page == "buy" and #FF.queue > 0 and f:IsShown() and (scan.rest or 0) < 50 then
+  -- Funde prüfen geht vor, erst danach steht die richtige Menge da. Der Scan wartet dafür nur kurz
+  if page == "buy" and #FF.queue > 0 and f:IsShown() and (scan.rest or 0) < (scan.hot and 12 or 30) then
     scan.rest = (scan.rest or 0) + 1; FF.pause = true; FF.Probe()
-    C_Timer.After(0.5, function() FF.MorePages() end) return
+    C_Timer.After(0.5, again) return
   end
   FF.pause = nil
-  if ready or AH.IsThrottledMessageSystemReady() then AH.RequestMoreBrowseResults() else scan.more = true end
+  if not ready and not AH.IsThrottledMessageSystemReady() then scan.more = true
+  elseif scan.hot then askHot() else AH.RequestMoreBrowseResults() end
 end
--- 20 Sekunden nach dem letzten Durchgang kommt der nächste, solange das Fenster offen ist. Erst werden die Funde geprüft.
+-- 20 Sekunden nach dem letzten schnellen Blick kommt der nächste, solange das Fenster offen ist. Erst werden die Funde geprüft.
 function FF.LoopScan(wait)
   FF.loopId = (FF.loopId or 0) + 1
   local id = FF.loopId
   C_Timer.After(wait or 20, function()
-    if id ~= FF.loopId or not atAH or not db.autoscan then return end
-    local held = #FF.queue > 0 and (FF.waited or 0) < 12
-    if scan or stage or FF.find or not f:IsShown() or held then FF.waited = (FF.waited or 0) + (held and 1 or 0); FF.LoopScan(5) else FF.waited = 0; startScan() end
+    if id ~= FF.loopId or not atAH or not (db.autoscan or fullDue()) then return end
+    -- keine Antwort vom Spiel: nicht ewig warten
+    if scan and not stage and GetTime() - scan.at > 20 then
+      FF.pause = nil
+      if scan.hot then scan = nil; lastQuick = GetTime() else FF.GroupDone() end
+    end
+    local held = #FF.queue > 0 and (FF.waited or 0) < 8
+    if scan or stage or FF.find or not f:IsShown() or held then FF.waited = (FF.waited or 0) + (held and 1 or 0); FF.LoopScan(2) else FF.waited = 0; startScan(); FF.LoopScan(21) end
   end)
 end
 -- Grüne mit Zusatz aus dem Scan. Erst grob über den Verkaufsschnitt aussieben, dann in kleinen Schritten die Namen auflösen.
@@ -1757,13 +1818,45 @@ local function scanStep(results)
       else scan.v[id .. ":" .. (r.itemKey.itemLevel or 0) .. ":" .. r.itemKey.itemSuffix] = { key = r.itemKey, minp = r.minPrice, qty = r.totalQuantity } end
     end
   end
+  if scan.hot then
+    local s, hits = scan, 0
+    if not AH.HasFullBrowseResults() and (s.pages or 0) < 5 then
+      s.pages = (s.pages or 0) + 1; s.at = GetTime()
+      if AH.IsThrottledMessageSystemReady() then AH.RequestMoreBrowseResults() else C_Timer.After(0.3, function() if scan == s and atAH then AH.RequestMoreBrowseResults() end end) end
+      return
+    end
+    s.pages = 0
+    local from = (s.part - 1) * ONCE
+    local to = math.min(#s.hot, from + ONCE)
+    for i = from + 1, to do if s.p[s.hot[i].id] then hits = hits + 1 end end
+    -- beim ersten Mal kennt das Spiel manche Waren noch nicht und meldet sie als nicht verfügbar: einmal wiederholen
+    if hits * 2 < to - from and not s.twice then s.twice = true; C_Timer.After(0.5, function() if scan == s then FF.MorePages() end end) return end
+    for i = from + 1, to do
+      local id = s.hot[i].id
+      local x, p = FF.items[id], s.p[id]
+      if p then x.none, x.qty, FF.low[id] = nil, s.q[id], p elseif hits * 2 >= to - from then x.none = true end
+    end
+    FF.Merge(FF.items, s.p, GetTime()); FF.rev = (FF.rev or 0) + 1
+    if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick = nil, GetTime() end
+    if stage then draw() else refresh() end
+    if scan then FF.MorePages() else FF.LoopScan(fullDue() and 1 or 20) end
+    return
+  end
   if not AH.HasFullBrowseResults() then FF.Head(); FF.MorePages() return end
-  local s, t = scan, {}
+  FF.GroupDone()
+end
+-- Eine Warengruppe ist gelesen (oder kam nicht an); nach der letzten wird alles übernommen
+function FF.GroupDone()
+  local s, t, g = FF.full, {}, scan
   scan = nil
+  if not s then return end
+  for _, k in ipairs({ "p", "q", "v" }) do for a, b in pairs(g[k]) do s[k][a] = b end end
+  if s.part < #GROUPS then s.part = s.part + 1; FF.Head(); FF.LoopScan(1) return end
+  FF.full = nil
   for id, p in pairs(s.p) do t[#t + 1] = id .. ":" .. p; FF.low[id] = p end
   db.scans[db.set .. "-" .. faction] = { ts = GetServerTime(), data = table.concat(t, ";") }
   FF.Merge(FF.items, s.p, GetTime())
-  for id, x in pairs(FF.items) do x.qty = s.q[id] or 0 end
+  for id, x in pairs(FF.items) do x.qty = s.q[id] or 0; x.none = not s.p[id] or nil end
   FF.rev = (FF.rev or 0) + 1
   FF.scanned = s.v; FF.FindGreens(s.v)
   if db.autoscan then FF.LoopScan() end
@@ -1903,7 +1996,8 @@ round("i_reload.tga", -54, function() return atAH and "Jetzt neu suchen" or "Neu
   if not atAH then ReloadUI() return end
   done, skipped = {}, {}; for _, s in pairs(slots) do s.tried = nil end
   if FF.find then FF.Search(FF.find.q) return end
-  startScan(); FF.QueryOwned(); refresh()
+  if scan and not scan.hot then scan = nil end -- der schnelle Blick geht vor, die Warengruppe kommt danach noch einmal
+  startScan(true); FF.QueryOwned(); refresh()
 end)
 
 -- ---------- Ereignisse ----------
@@ -1941,13 +2035,13 @@ function E.AUCTION_HOUSE_SHOW()
   -- andere Addons legen ihre Reiter teils erst etwas später an
   for _, t in ipairs({ 0.1, 0.5, 1.5, 3 }) do C_Timer.After(t, function() if atAH then placeTab() end end) end
   FF.QueryOwned()
-  if db.autoscan and not atNeutral then C_Timer.After(1.5, startScan); FF.LoopScan(30) end
+  if db.autoscan and not atNeutral then C_Timer.After(0.5, function() startScan(true) end); FF.LoopScan(3) end
 end
 function E.PLAYER_REGEN_ENABLED() FF.SetKey() end
 function E.AUCTION_HOUSE_CLOSED()
   atAH = false; FF.queue, FF.probe, FF.depth, asked = {}, nil, {}, {}
   FF.greens, FF.scanned, FF.find, FF.next, FF.rang, FF.loopId = nil, nil, nil, nil, nil, (FF.loopId or 0) + 1
-  pending, scan, stage = nil, nil, nil
+  pending, scan, stage, FF.full, FF.pause, lastQuick = nil, nil, nil, nil, nil, nil
   for _, s in pairs(slots) do s.L, s.busy, s.tried, s.want = nil, nil, nil, nil end -- beim nächsten Besuch steht wieder die volle Menge da
   f:Hide()
 end
