@@ -331,7 +331,7 @@ local function priceOf(d)
   local L = s.L
   if not L then return x and (FF.Now(x)), true end
   local t, step = L.offers, AH.SupportsCopperValues and AH.SupportsCopperValues() == false and 100 or 1
-  local price = t[1] and t[1][1] or x and (x.sold >= 5 and x.target or FF.SellNow(x))
+  local price = t[1] and t[1][1] or x and (FF.Now(x))
   if t[1] and t[2] and x and t[1][1] < x.mkt * 0.8 and t[1][2] < 5 then price = math.max(t[1][1], math.min(t[2][1], x.low3 or t[1][1])) end
   if price and t[1] and price > step then price = math.floor((price - 1) / step) * step end
   return price
