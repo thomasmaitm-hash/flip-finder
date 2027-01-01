@@ -138,6 +138,66 @@ function FF.Depth(x, offers, own, now)
   x.seen = x.seen or offers[1] and offers[1][1]
 end
 -- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
+
+-- ---------- Risiko und Anzahlung ----------
+-- Gemessen an 6.400 Käufen der letzten 25 Tage (EU): wie oft der vorsichtige Preis in 3 Tagen nicht erreicht wurde,
+-- wie oft es Verlust gab und wie viele Auktionen zu 24 Stunden bis dahin im Schnitt abgelaufen sind
+FF.RISK = {
+  { "gering", 0.5, "Verlust bei etwa 7 von 100 ähnlichen Käufen." },
+  { "mittel", 0.75, "Verlust bei etwa 13 von 100 ähnlichen Käufen." },
+  { "hoch", 1.25, "Verlust bei etwa 27 von 100 ähnlichen Käufen." },
+}
+FF.HOURS = { 2, 8, 24 }
+-- Stufe 1 bis 3 und der Grund dafür
+function FF.Risk(id, x)
+  if not x then return 3, "Es gibt keine Verkaufsdaten." end
+  if x.rare then return 3, "Wie oft genau diese Variante verkauft wird, ist nicht bekannt." end
+  if (x.sold or 0) < 1 then return 3, "Wird kaum gekauft." end
+  local p, why = 0, {}
+  if x.qty and x.qty > x.sold * 10 then p = 2; why[1] = "Im Auktionshaus liegt Ware für mehr als 10 Tage." end
+  if not x.riskTrend then
+    -- die 7 vollen Tage vor heute
+    local v, old, last, sum, sq, n = FF.History(id), {}, nil, 0, 0, 0
+    for i = math.max(1, #v - 7), #v - 1 do
+      if v[i] > 0 then
+        if last then local s = math.log(v[i] / last); sum, sq, n = sum + s, sq + s * s, n + 1 end
+        last = v[i]; if i <= #v - 4 then old[#old + 1] = v[i] end
+      else last = nil end
+    end
+    table.sort(old)
+    local yesterday, m = v[#v - 1] or 0, #old
+    x.riskTrend = yesterday > 0 and m > 0 and math.log(yesterday / ((old[math.ceil(m / 2)] + old[math.floor(m / 2) + 1]) / 2)) or 0
+    x.riskSwing = n >= 3 and math.sqrt(math.max(0, sq / n - (sum / n) ^ 2)) or -1
+  end
+  if x.riskTrend < -0.5 then p = p + 1; why[#why + 1] = "Der Preis ist in den letzten Tagen stark gefallen." end
+  if x.riskSwing > 0.35 then p = p + 1; why[#why + 1] = "Der Preis schwankt stark." elseif x.riskSwing < 0 then p = p + 1; why[#why + 1] = "Es gibt erst wenige Preisdaten." end
+  return math.min(3, p + 1), why[1] or "Der Preis ist ruhig, und es liegt nicht zu viel Ware im Auktionshaus."
+end
+-- Anzahlung für ein Stück bei der eingestellten Laufzeit. Das Spiel rechnet sie nur für Handelsware vorab aus;
+-- für alles andere zählt das zuletzt gesehene Verhältnis zum Händlerpreis. nil = noch unbekannt
+FF.deps = {}
+function FF.LearnDeposit(id, each)
+  local shop = FF.db.vendor[id]
+  if shop and shop >= 20 and each > 0 then FF.db.depRate[FF.db.dur] = each / shop end
+end
+function FF.DepositOne(id)
+  local db = FF.db
+  if not db or not id then return nil end
+  local key = id * 10 + db.dur
+  if FF.deps[key] then return FF.deps[key] end
+  if FF.atAH and FF.atAH() and C_AuctionHouse.CalculateCommodityDeposit then
+    local d = C_AuctionHouse.CalculateCommodityDeposit(id, db.dur, 5)
+    if d and d > 0 then FF.deps[key] = d / 5; FF.LearnDeposit(id, d / 5); return d / 5 end
+  end
+  local rate, shop = db.depRate[db.dur], db.vendor[id]
+  return rate and shop and rate * shop or nil
+end
+-- Anzahlung, die im Schnitt verloren geht, bis ein Stück verkauft ist: abgelaufene Tage mal Auktionen am Tag
+function FF.Lost(id, x, level)
+  local each = FF.DepositOne(id)
+  return each and math.ceil(each * FF.RISK[level or FF.Risk(id, x)][2] * 24 / FF.HOURS[FF.db.dur]) or 0, each
+end
+
 function FF.Flip(id, way, minp, own)
   local from, to = way == 2 and FF.neutral or FF.items, way == 3 and FF.neutral or FF.items
   local b, x = own or from[id], own or to[id]
@@ -148,12 +208,19 @@ function FF.Flip(id, way, minp, own)
   local income = FF.Net(target, way == 3 and 0.15 or FF.CUT)
   minp = minp or b.minp
   if not minp then return nil end
-  local profit, why = income - minp, nil
+  local profit, why, risk, note, lost, dep = income - minp, nil, nil, nil, 0, nil
+  -- nur rechnen, wo es etwas zu gewinnen gibt; in einem fremden Haus gelten andere Anzahlungen
+  if profit > 0 then
+    risk, note = FF.Risk(id, x)
+    if way ~= 3 then lost, dep = FF.Lost(id, x, risk) end
+    profit, income = profit - lost, income - lost
+  end
   -- über 300 % Gewinn steckt meist ein einzelner Fantasiepreis dahinter; im Test waren solche Flips ausgeschlossen
   if profit > minp * 3 then why = "Der Gewinn ist unglaubwürdig hoch. Meist steckt ein einzelnes Fantasie-Angebot dahinter."
   elseif not own and from == to and x.qty and x.qty > x.sold * 10 then why = "Es liegt mehr Ware im Auktionshaus, als in 10 Tagen verkauft wird."
   elseif x.dir == 0 and x.mkt < target * 0.7 then why = "Wird selten verkauft, und der Marktwert liegt weit unter dem üblichen Preis." end
-  return { buy = minp, max = math.floor(income / FF.MARGIN), target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why }
+  if why then risk, note = 3, why elseif risk == 3 and not own and not x.rare then why = note end
+  return { buy = minp, max = math.floor(income / FF.MARGIN), target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why, risk = risk or 3, note = note, dep = dep, lost = lost }
 end
 -- Kosten für n Stück aus den Angeboten { {preis, menge}, ... }, billigste zuerst
 function FF.CostFor(offers, n)
@@ -302,7 +369,7 @@ function FF.VendorStock()
 end
 -- Lädt die fehlenden Händlerpreise in kleinen Schritten; each() nach jedem Schritt, FF.vendorLeft = wie viele noch fehlen
 function FF.VendorLoad(each)
-  if FF.vendorLeft then return end
+  if FF.vendorLeft or FF.vendorDone and FF.vendorDone == FF.stock then return end -- je Preisstand nur ein Durchgang
   local db, build = FF.db, GetBuildInfo and select(2, GetBuildInfo()) or ""
   if db.vendorBuild ~= build then db.vendor, db.vendorBuild = {}, build end
   local seen, todo = {}, {}
@@ -320,7 +387,7 @@ function FF.VendorLoad(each)
     end
     if i >= #todo then
       -- was das Spiel erst beim Server nachfragen musste, kommt in der nächsten Runde dran
-      if #again == 0 or round >= 6 then FF.vendorLeft = nil; each(true) return end
+      if #again == 0 or round >= 6 then FF.vendorLeft, FF.vendorDone = nil, FF.stock; each(true) return end
       todo, again, i, round = again, {}, 0, round + 1
       C_Timer.After(1, step)
     else C_Timer.After(0.1, step) end
@@ -402,7 +469,10 @@ function FF.Tips(money, skip)
       c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = sell, max = math.floor(FF.Net(sell) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
     end
     if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
-      c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp
+      c.risk, c.note = FF.Risk(id, x)
+      if c.why == "Feiertag" and c.risk == 1 then c.risk, c.note = 2, "Der Anstieg zum Feiertag ist erst einmal gemessen." end
+      c.lost, c.dep = FF.Lost(id, x, c.risk)
+      c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp - c.lost
       local have = FF.db.stock[id] and FF.db.stock[id][1] or 0
       c.n = math.floor(math.min(x.sold * 0.25, money * 0.1 / x.minp)) - have
       if c.gain <= c.buy * 3 and c.n > 0 and c.n * c.gain >= 2000 then c.score = c.gain * c.n * math.min(1, c.gain / c.buy + 0.3); all[#all + 1] = c end
@@ -415,6 +485,68 @@ function FF.Tips(money, skip)
   return all, cost, gain
 end
 -- alle Empfehlungen als eigener Einkaufsreiter, jede mit ihrem Höchstpreis; ein alter wird ersetzt
+-- Was der angemeldete Charakter herstellen kann; gemerkt, sobald sein Berufsfenster offen war
+function FF.Known()
+  local who = UnitGUID and UnitGUID("player") or "?"
+  FF.db.known[who] = FF.db.known[who] or {}
+  return FF.db.known[who]
+end
+function FF.Learn()
+  local T = C_TradeSkillUI
+  if not T or not T.GetAllRecipeIDs or not T.GetRecipeInfo then return end
+  if T.IsTradeSkillLinked and T.IsTradeSkillLinked() or T.IsTradeSkillGuild and T.IsTradeSkillGuild() or T.IsNPCCrafting and T.IsNPCCrafting() then return end
+  local known = FF.Known()
+  for _, id in ipairs(T.GetAllRecipeIDs() or {}) do local i = T.GetRecipeInfo(id); if i and i.learned then known[id] = true end end
+end
+-- realistischer Verkaufspreis für Selbstgemachtes: nicht über dem billigsten Angebot
+function FF.MakeSell(x) return math.min(FF.SellAt(x), x.minp) end
+-- Verwandlungen, Mondstoff und Salzstreuer haben eine Abklingzeit von Tagen
+local SLOW = { [18560] = 1, [19566] = 1 }
+for _, id in ipairs({ 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 }) do SLOW[id] = 2 end
+function FF.Slow(r) return SLOW[r.spell] or (C_Spell.GetSpellName(r.spell) or ""):find("[Tt]ransmut") and 2 or nil end
+-- eine sinnvolle Menge: höchstens ein Zehntel der Tagesverkäufe und nur, was das Gold hergibt
+function FF.MakeCount(r, cost, money)
+  local x = FF.items[r.id]
+  if not x or not cost then return 1 end
+  local n = math.max(1, math.floor(x.sold / 10 / r.qty))
+  if cost > 0 then n = math.min(n, math.floor(money / cost)) end
+  if FF.Slow(r) then n = math.min(n, 1) end
+  for _, z in ipairs(r.reagents) do local q = FF.items[z[1]] and FF.items[z[1]].qty; if q and q > 0 then n = math.min(n, math.floor(q / z[2])) end end
+  return math.max(1, n) * r.qty
+end
+-- lohnende Rezepte, die dieser Charakter kann und bezahlen kann
+function FF.Makes(money, skip)
+  local out, known = {}, FF.Known()
+  for _, r in ipairs(FF.recipes) do
+    local x = known[r.spell] and FF.items[r.id]
+    if x and x.sold >= 10 and not (skip and skip(r)) then
+      local cost = FF.Craft(r)
+      if cost and cost > 0 and cost <= money then
+        local m = FF.MakeSum(r, cost)
+        if m.gain >= 200 and m.gain * r.qty >= cost * (FF.MARGIN - 1) and m.risk < 3 then
+          m.recipe, m.n = r, FF.MakeCount(r, cost, money); m.score = m.gain * m.n; out[#out + 1] = m
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b) if a.score == b.score then return a.recipe.spell < b.recipe.spell end return a.score > b.score end)
+  -- jedes Item nur einmal, und nur eine Verwandlung, weil sich alle dieselbe Abklingzeit teilen
+  local best, seen, slow = {}, {}, false
+  for _, m in ipairs(out) do
+    local s = FF.Slow(m.recipe) == 2
+    if not seen[m.recipe.id] and not (s and slow) then seen[m.recipe.id] = true; slow = slow or s; best[#best + 1] = m end
+  end
+  return best
+end
+-- alles je Stück: Zutaten, Verkaufspreis, verlorene Anzahlung, Gewinn
+function FF.MakeSum(r, cost)
+  local x = FF.items[r.id]
+  local m = { target = FF.MakeSell(x), cost = cost / r.qty }
+  m.risk, m.note = FF.Risk(r.id, x)
+  m.lost, m.dep = FF.Lost(r.id, x, m.risk)
+  m.gain = math.floor(FF.Net(m.target) - m.lost - m.cost)
+  return m
+end
 function FF.TipList(tips)
   local db, l = FF.db, { build = "tips", id = 0, n = #tips, name = "Empfohlene Ware", items = {} }
   FF.Home()
@@ -452,7 +584,7 @@ function FF.Craft(r)
   end
   local p = FF.items[r.id]
   if not p then return cost end
-  return cost, FF.Net(p.minp * r.qty) - cost, (p.usual or p.target) < p.minp * 0.8 and (p.usual or p.target) or nil
+  return cost, FF.Net(p.minp * r.qty) - cost - FF.Lost(r.id, p) * r.qty, (p.usual or p.target) < p.minp * 0.8 and (p.usual or p.target) or nil
 end
 -- Herstellungskosten pro Stück zum Marktwert. Zutaten, die nicht im Auktionshaus sind, werden wenn möglich selbst
 -- hergestellt gerechnet; was gar nicht zu kaufen ist, steht im zweiten Wert als { id, anzahl }.
@@ -670,7 +802,7 @@ function FF.Init()
   end
   db.cur = math.min(db.cur or 1, #db.lists)
   for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7, fsort = 1, purse = 1 }) do if db[k] == nil then db[k] = v end end
-  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "merchant" }) do db[k] = db[k] or {} end
+  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "merchant", "known", "depRate" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
   db.automail = nil -- die Post wird nur noch auf Knopfdruck geholt
   db.key = db.key or "SPACE"; db.keep = db.keep or {}
