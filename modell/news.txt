@@ -5,7 +5,6 @@
 # V|Beginn|letzter Beginn   Wann derselbe Feiertag davor begann; daraus rechnet der Updater den Startpreis im eigenen Auktionshaus. Zu jeder K-Zeile eine.
 E|Winterhauch,Winter Veil|Eier und Schneebälle waren 2026 in den Tagen vor dem Start teuer und brachen gleich danach ein. Vorher verkaufen, danach nicht einlagern.|6889,17202,17194
 E|Dunkelmond,Darkmoon|Beim Jahrmarkt im Dezember 2026 waren diese Waren zum Start etwa 35 bis 100 % teurer, eine Woche später meist wieder normal. Vor dem Start einkaufen, zum Start verkaufen. Bisher nur einmal gemessen.|11407,5134,12644,3240,9313,19933,11404
-N|2026-12-11|2026-12-31|Viele Tränke, Elixiere und Fläschchen brauchen weniger Zutaten. Elixiere mit 30 Minuten halten jetzt 1 Stunde, davon wird also weniger verbraucht.|13510,13511,13512,13513,13454,13452,13444,13442
 N|2026-12-17|2027-01-10|Kräuter: doppelte Ernte pro Pflanze. Die Preise fielen in neun Tagen um 53 bis 75 %. Keinen Vorrat anlegen.|8846,13464,13463,13465,13466,13467,13468,8838,8839,8836,8845,2447
 N|2026-12-17|2027-01-10|Gegner lassen doppelt so oft Manatränke fallen. Der Erhebliche Manatrank wurde in neun Tagen etwa 53 % billiger.|13444,13443
 N|2026-12-27|2027-02-06|Der Hardcore-Modus startet in der Nacht zum 5. Februar. Wie er die Preise bewegt, ist offen.|
