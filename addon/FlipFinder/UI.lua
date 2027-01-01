@@ -552,7 +552,7 @@ end
 function FACE.price(d)
   local x = d.x
   local w, col = FF.word(x)
-  return { sub = count(x.sold) .. " Verkäufe am Tag", word = w, wc = col, gain = G(x.mkt), gl = "Marktwert", btn = "Merken", style = "plain", go = function() note(d) end }
+  return { sub = count(x.sold) .. " Verkäufe am Tag" .. (x.dir > 0 and x.dir ~= 3 and " · " .. K.Colored(w, col) or ""), risk = (FF.Risk(d.id, x)), fixed = x.qty or 0, fl = "im Angebot", gain = G(x.mkt), gl = "Marktwert", btn = "Merken", style = "plain", go = function() note(d) end }
 end
 function FACE.sold(d)
   local e = d.e
@@ -675,7 +675,8 @@ function MORE.price(d)
   if dir then t[3] = { "In 3 Tagen", R(x.lo) .. " bis " .. R(x.hi), col } end
   local make, cheap = FF.MakeText(d.id, x); if make then t[#t + 1] = { "Selbst herstellen", make, cheap and "accent" or nil } end
   local a, b = FF.Note(d.id)
-  return { offers = true, t3 = t, fan = dir and { x.lo, x.hi, K.C[col] } or nil, note = a and a .. ": " .. b or dirNote(x) }
+  local risk, why = FF.Risk(d.id, x)
+  return { offers = true, t3 = t, fan = dir and { x.lo, x.hi, K.C[col] } or nil, note = "Risiko " .. RN[risk] .. ": " .. why .. " " .. (a and a .. ": " .. b or dirNote(x) or "") }
 end
 -- Text der Herstellungskosten oder nil, dazu ob Selbermachen billiger als Kaufen ist
 function FF.MakeText(id, x)
@@ -906,7 +907,7 @@ function POOL.card()
   c.qty:SetScript("OnEditFocusGained", function(e) c.typing = true; e:HighlightText() end)
   c.qty:SetScript("OnEditFocusLost", function(e) c.typing = nil; e:HighlightText(0, 0); if c.d then draw() end end)
   c.qty:SetScript("OnTextChanged", function(e, user) local n = user and tonumber(e:GetText()); if n and n > 0 and c.d then setAmount(c.d, n) end end)
-  c.fixed = K.Text(c, 14, "gold", true); c.fixed:SetPoint("TOP", c, "TOPLEFT", 544, -20)
+  c.fixed = K.Text(c, 14, "gold", true); c.fl = K.Text(c, 11, "faint"); c.fl:SetPoint("TOP", c, "TOPLEFT", 544, -31)
   c.btn = K.Button(c, "Kaufen", 92, 32, "gold", function() if c.face and c.face.go and not c.face.off then c.face.go() end end); c.btn:SetPoint("TOPLEFT", 602, -12)
   function c.show(e, keepPrice)
     local d = e.d
@@ -932,7 +933,7 @@ function POOL.card()
     c.risk:SetText(word or ""); c.risk:Color(wc or "muted"); c.rl:SetText(word and (o.wl or o.risk and "Risiko" or "Nächste 3 Tage") or "")
     c.gain:SetText(o.gain or ""); c.gain:Color(o.bad and "red" or "text"); c.gl:SetText(o.gl or "")
     local pick = not o.fixed and d.kind ~= "price" and d.kind ~= "log" and o.btn ~= nil
-    c.minus:SetShown(pick); c.plus:SetShown(pick); c.qty:SetShown(pick); c.fixed:SetShown(o.fixed ~= nil); c.fixed:SetText(o.fixed and count(o.fixed) or "")
+    c.minus:SetShown(pick); c.plus:SetShown(pick); c.qty:SetShown(pick); c.fixed:SetShown(o.fixed ~= nil); c.fixed:SetText(o.fixed and count(o.fixed) or ""); c.fixed:ClearAllPoints(); c.fixed:SetPoint("TOP", c, "TOPLEFT", 544, o.fl and -13 or -20); c.fl:SetText(o.fl or "")
     if pick then c.minus:Active(n > 1); c.plus:Active(n < most(d)); if not c.typing then c.qty:SetText(tostring(n)) end end
     c.btn:SetShown(o.btn ~= nil)
     if o.btn then c.btn:Label(o.btn); c.btn:Style(o.style or "gold"); c.btn:Active(not o.off) end
@@ -1584,7 +1585,7 @@ end
 -- ---------- Suchen und laufend scannen ----------
 local function startScan()
   if not atAH or atNeutral or scan or FF.find then return end
-  scan = { p = {}, n = 0, v = {} }
+  scan = { p = {}, q = {}, n = 0, v = {} }
   send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
   FF.Head()
 end
@@ -1650,6 +1651,7 @@ local function scanStep(results)
     if r.minPrice and r.minPrice > 0 and r.totalQuantity > 0 then
       if r.itemKey.itemSuffix == 0 then
         if not scan.p[id] then scan.n = scan.n + 1 end
+        scan.q[id] = (scan.q[id] or 0) + r.totalQuantity
         if r.minPrice < (scan.p[id] or math.huge) then scan.p[id] = r.minPrice; FF.keys[id] = r.itemKey end
       else scan.v[id .. ":" .. (r.itemKey.itemLevel or 0) .. ":" .. r.itemKey.itemSuffix] = { key = r.itemKey, minp = r.minPrice, qty = r.totalQuantity } end
     end
@@ -1660,6 +1662,7 @@ local function scanStep(results)
   for id, p in pairs(s.p) do t[#t + 1] = id .. ":" .. p; FF.low[id] = p end
   db.scans[db.set .. "-" .. faction] = { ts = GetServerTime(), data = table.concat(t, ";") }
   FF.Merge(FF.items, s.p, GetTime())
+  for id, x in pairs(FF.items) do x.qty = s.q[id] or 0 end
   FF.rev = (FF.rev or 0) + 1
   FF.scanned = s.v; FF.FindGreens(s.v)
   if db.autoscan then FF.LoopScan() end
