@@ -473,7 +473,8 @@ function FF.Tips(money, skip)
       end
     end
     if not c and x.dir >= 3 and x.sold >= 20 and (x.qty or 0) <= x.sold * 10 then
-      local sell = FF.SellAt(x)
+      -- nach der Prüfung der Angebote zählt auch hier das nächste nach dem eigenen Kauf
+      local sell = x.next and math.min(FF.SellAt(x), x.next) or FF.SellAt(x)
       c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = sell, max = math.floor(FF.Net(sell) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
     end
     if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
@@ -511,7 +512,45 @@ function FF.MakeSell(x) return FF.SellNow(x) end
 -- Verwandlungen, Mondstoff und Salzstreuer haben eine Abklingzeit von Tagen
 local SLOW = { [18560] = 1, [19566] = 1 }
 for _, id in ipairs({ 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 }) do SLOW[id] = 2 end
-function FF.Slow(r) return SLOW[r.spell] or (C_Spell.GetSpellName(r.spell) or ""):find("[Tt]ransmut") and 2 or nil end
+function FF.Slow(r)
+  if r.slow == nil then r.slow = SLOW[r.spell] or (C_Spell.GetSpellName(r.spell) or ""):find("[Tt]ransmut") and 2 or false end
+  return r.slow or nil
+end
+-- Günstigster Weg zu den Zutaten: kaufen, oder selbst herstellen, wenn der Charakter das Rezept kann und es wenigstens
+-- 5 % spart. Ergebnis: Kosten (nil, wenn etwas fehlt) und je Zutat, die selbst hergestellt wird, ihr Rezept.
+function FF.Source(r, price)
+  price = price or function(id) local i = FF.items[id]; return i and i.mkt end
+  local known, cost, sub = FF.Known(), 0, nil
+  for _, z in ipairs(r.reagents) do
+    local best = price(z[1])
+    for _, q in ipairs(FF.byProduct[z[1]] or {}) do
+      if known[q.spell] and q ~= r and #q.reagents > 0 and not FF.Slow(q) then
+        local c = 0
+        for _, y in ipairs(q.reagents) do local p = price(y[1]); c = c and p and c + p * y[2] end
+        c = c and c / q.qty
+        if c and (not best or c < best * 0.95) then best, sub = c, sub or {}; sub[z[1]] = q end
+      end
+    end
+    cost = cost and best and cost + best * z[2]
+  end
+  return cost, sub
+end
+-- was für so viele Durchgänge gekauft werden muss; have(id) = was schon da ist. Dazu, was vorher herzustellen ist.
+function FF.Needs(r, times, have)
+  local _, sub = FF.Source(r)
+  local req, order, steps = {}, {}, {}
+  local function add(id, n) if n > 0 then if not req[id] then order[#order + 1] = id end req[id] = (req[id] or 0) + n end end
+  for _, z in ipairs(r.reagents) do
+    local n, q = z[2] * times, sub and sub[z[1]]
+    if q then
+      local own = have and math.min(n, have(z[1])) or 0
+      add(z[1], own); n = n - own
+      local k = math.ceil(n / q.qty)
+      if k > 0 then steps[#steps + 1] = { id = z[1], n = k * q.qty }; for _, y in ipairs(q.reagents) do add(y[1], y[2] * k) end end
+    else add(z[1], n) end
+  end
+  return req, order, steps
+end
 -- eine sinnvolle Menge: höchstens ein Zehntel der Tagesverkäufe und nur, was das Gold hergibt
 function FF.MakeCount(r, cost, money)
   local x = FF.items[r.id]
@@ -519,7 +558,7 @@ function FF.MakeCount(r, cost, money)
   local n = math.max(1, math.floor(x.sold / 10 / r.qty))
   if cost > 0 then n = math.min(n, math.floor(money / cost)) end
   if FF.Slow(r) then n = math.min(n, 1) end
-  for _, z in ipairs(r.reagents) do local q = FF.items[z[1]] and FF.items[z[1]].qty; if q and q > 0 then n = math.min(n, math.floor(q / z[2])) end end
+  for id, need in pairs((FF.Needs(r, 1))) do local q = FF.items[id] and FF.items[id].qty; if q and q > 0 then n = math.min(n, math.floor(q / need)) end end
   return math.max(1, n) * r.qty
 end
 -- lohnende Rezepte, die dieser Charakter kann und bezahlen kann
@@ -532,7 +571,7 @@ function FF.Makes(money, skip)
       if cost and cost > 0 and cost <= money then
         local m = FF.MakeSum(r, cost)
         if m.gain >= 200 and m.gain * r.qty >= cost * (FF.MARGIN - 1) and m.risk < 3 then
-          m.recipe, m.n = r, FF.MakeCount(r, cost, money); m.score = m.gain * m.n; out[#out + 1] = m
+          m.recipe, m.n = r, FF.MakeCount(r, cost, money); m.score = m.gain * m.n * (m.new and 0.5 or 1); out[#out + 1] = m
         end
       end
     end
@@ -551,6 +590,11 @@ function FF.MakeSum(r, cost)
   local x = FF.items[r.id]
   local m = { target = FF.MakeSell(x), cost = cost / r.qty }
   m.risk, m.note = FF.Risk(r.id, x)
+  -- Gemessen über 25 Tage im Auktionshaus PvE EU Allianz: Lohnte sich das Rezept schon am Tag davor, gab es bei 1 von 100
+  -- Verlust, sonst bei 15 von 100
+  local old = FF.Source(r, function(id) local v = FF.History(id); local p = v[#v - 1]; return p and p > 0 and p end)
+  m.new = not (old and x.low3 and FF.Net(x.low3) >= old / r.qty * FF.MARGIN)
+  if m.new and m.risk < 2 then m.risk, m.note = 2, "Gestern hat sich das noch nicht gelohnt." end
   m.lost, m.dep = FF.Lost(r.id, x, m.risk)
   m.gain = math.floor(FF.Net(m.target) - m.lost - m.cost)
   return m
@@ -584,12 +628,8 @@ end
 -- Materialkosten, Gewinn nach Gebühr beim jetzt billigsten Angebot, dazu der übliche Stückpreis, aber nur wenn er
 -- viel niedriger ist als das Angebot (dann steht gerade nur teure Ware da, die kaum jemand kauft)
 function FF.Craft(r)
-  local cost = 0
-  for _, x in ipairs(r.reagents) do
-    local i = FF.items[x[1]]
-    if not i then return nil end
-    cost = cost + i.mkt * x[2]
-  end
+  local cost = FF.Source(r)
+  if not cost then return nil end
   local p = FF.items[r.id]
   if not p then return cost end
   return cost, FF.Net(p.minp * r.qty) - cost - FF.Lost(r.id, p) * r.qty, (p.usual or p.target) < p.minp * 0.8 and (p.usual or p.target) or nil
@@ -673,13 +713,12 @@ function FF.Build(r, n, name)
   FF.Home()
   for i, x in ipairs(db.lists) do if x.build == r.spell and x.id == r.id then l, at = x, i end end
   l = l or { build = r.spell, id = r.id, n = 0 }
-  l.n = l.n + times * r.qty; l.name = l.n .. "x " .. name; l.items, l.req = {}, {}
-  for _, z in ipairs(r.reagents) do l.req[z[1]] = (l.req[z[1]] or 0) + z[2] * l.n / r.qty end
-  for _, z in ipairs(r.reagents) do
-    local miss = l.req[z[1]] - free(z[1], l)
-    local seen = false
-    for _, e in ipairs(l.items) do seen = seen or e.id == z[1] end
-    if miss > 0 and not seen then l.items[#l.items + 1] = { id = z[1], n = miss } end
+  l.n = l.n + times * r.qty; l.name = l.n .. "x " .. name; l.items = {}
+  local order
+  l.req, order, l.steps = FF.Needs(r, l.n / r.qty, function(id) return free(id, l) end)
+  for _, id in ipairs(order) do
+    local miss = l.req[id] - free(id, l)
+    if miss > 0 then l.items[#l.items + 1] = { id = id, n = miss } end
   end
   if #l.items == 0 then if at then FF.RemoveList(at) end return nil end
   if not at then db.lists[#db.lists + 1] = l; at = #db.lists end
@@ -809,11 +848,12 @@ function FF.Init()
     db.lists[#db.lists + 1] = { name = "Meine Liste", items = {} }
   end
   db.cur = math.min(db.cur or 1, #db.lists)
-  for k, v in pairs({ dur = 3, way = 1, budget = 1, days = 7, fsort = 1, purse = 1 }) do if db[k] == nil then db[k] = v end end
+  for k, v in pairs({ dur = 3, days = 7, fsort = 1 }) do if db[k] == nil then db[k] = v end end
   for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "merchant", "known", "depRate" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
   db.automail = nil -- die Post wird nur noch auf Knopfdruck geholt
-  db.key = db.key or "SPACE"; db.keep = db.keep or {}
-  if db.greens == nil then db.greens = true end
+  if db.key ~= "F" and db.key ~= "" then db.key = "SPACE" end; db.keep = db.keep or {}
+  if db.auto == nil then db.auto = true end -- öffnet sich mit dem Auktionshaus
+  db.greens, db.budget, db.purse, db.way = nil, nil, nil, nil -- gab es nur bis Version 3
   return db
 end
