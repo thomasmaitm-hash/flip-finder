@@ -1584,7 +1584,20 @@ end
 function MOREPAGE.set()
   local function switch(k, text, sub, fn) add("row", { id = k, text = text, sub = sub, on = db[k] and true or false, set = function(v) db[k] = v; if fn then fn(v) end end }) end
   switch("auto", "Mit dem Auktionshaus öffnen", "Market Goblin geht sofort auf, wenn du den Auktionator ansprichst.")
-  switch("autoscan", "Laufend nach Angeboten suchen", "Prüft die aussichtsreichsten Waren immer wieder neu, solange das Fenster offen ist.", function(v) if v and atAH then FF.LoopScan(1) end end)
+  switch("autoscan", "Laufend nach Angeboten suchen", "Prüft die besten Waren immer wieder neu, solange das Fenster offen ist.", function(v)
+    if v then if atAH then FF.LoopScan(1) end return end
+    -- aus heißt aus: auch ein angefangener Durchgang endet
+    db.hotonly, FF.full, scan, FF.pause, FF.loopId = false, nil, nil, nil, (FF.loopId or 0) + 1
+    refresh()
+  end)
+  switch("hotonly", "Nur die 500 besten Waren im Kreis", "Prüft sie ohne lange Pause neu und lässt das übrige Auktionshaus weg.", function(v)
+    if v then
+      db.autoscan, FF.full = true, nil
+      if scan and not scan.hot then scan, FF.pause = nil, nil end
+    end
+    if atAH then FF.LoopScan(1) end
+    refresh()
+  end)
   switch("sound", "Ton bei einem Fund", "Spielt einen Ton, sobald etwas Günstiges geprüft ist.")
   switch("risk", "Auch hohes Risiko zeigen", "Grüne Ausrüstung mit Zusatz wie „des Bären“. Die Kauftaste kauft sie nie.")
   local keys, dur, set = {}, {}, {}
@@ -1710,6 +1723,7 @@ local function askHot()
 end
 local lastQuick
 local function fullDue()
+  if db.hotonly then return false end -- Schalter: nur die aussichtsreichsten Waren, ohne Pause im Kreis
   if FF.full then return true end
   local s = db.scans[db.set .. "-" .. faction]
   return FF.scanned == nil or not s or GetServerTime() - s.ts > 1200
@@ -1718,6 +1732,7 @@ local function startScan(now)
   if not atAH or atNeutral or scan or FF.find then return end
   local hot = AH.SearchForItemKeys and (now == true or not lastQuick or GetTime() - lastQuick > 30 or not fullDue()) and FF.Hot() or {}
   FF.pause = nil
+  if #hot == 0 and db.hotonly then return end
   if #hot > 0 then
     scan = { hot = hot, part = 1, p = {}, q = {}, n = 0, v = {}, at = GetTime() }
     send(function() if scan and scan.hot then askHot() end end)
@@ -1741,6 +1756,7 @@ function FF.ScanText()
   if scan and scan.hot then return "Prüft die " .. #scan.hot .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
   if #FF.queue > 0 then return "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") end
   if FF.full then return "Die aussichtsreichsten Waren sind geprüft. Im Hintergrund folgt der Rest: " .. FF.full.part .. " von " .. #GROUPS end
+  if db.autoscan and db.hotonly then return "Die aussichtsreichsten Waren laufen im Kreis, gleich geht es weiter." end
   return db.autoscan and "Sucht laufend nach günstigen Angeboten." or "Der Kreispfeil oben sucht neue Angebote."
 end
 -- Nächste Seite oder nächste 100 Waren holen. Ein Kauf geht vor, der Scan wartet so lange.
@@ -1839,7 +1855,7 @@ local function scanStep(results)
     FF.Merge(FF.items, s.p, GetTime()); FF.rev = (FF.rev or 0) + 1
     if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick = nil, GetTime() end
     if stage then draw() else refresh() end
-    if scan then FF.MorePages() else FF.LoopScan(fullDue() and 1 or 20) end
+    if scan then FF.MorePages() else FF.LoopScan(fullDue() and 1 or db.hotonly and 3 or 20) end
     return
   end
   if not AH.HasFullBrowseResults() then FF.Head(); FF.MorePages() return end
