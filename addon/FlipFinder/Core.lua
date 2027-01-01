@@ -650,8 +650,17 @@ function FF.TipList(tips)
   db.lists[at] = l; db.cur = at
 end
 
+-- Hergestellte Zauberstäbe lassen sich nicht entzaubern. Die vier vom Verzauberer stehen fest da, falls die Rezepte fehlen
+local WANDS = { [11287] = true, [11288] = true, [11289] = true, [11290] = true }
+function FF.NoMelt(id)
+  if not id or WANDS[id] then return id ~= nil end
+  if not (FF.byProduct and FF.byProduct[id]) then return false end
+  local _, _, _, _, _, class, sub = C_Item.GetItemInfoInstant(id)
+  return class == 2 and sub == 19
+end
 -- Güte, Stufe und Art der Ausrüstung; false = lässt sich nicht entzaubern, nil = das Spiel kennt das Item noch nicht
 local function gearOf(item)
+  if FF.NoMelt(tonumber(item) or tonumber(tostring(item):match("item:(%d+)"))) then return false end
   local _, _, quality, level, need, _, _, _, slot, _, _, class, sub = C_Item.GetItemInfo(item)
   if not quality then return nil end
   if not level or level < 1 then level = (need or 0) + 5 end
@@ -698,6 +707,7 @@ FF.ENCH = 1.15
 local asks, asksAt = 0, 0
 local shapes = {}
 function FF.Melt(id, level)
+  if FF.NoMelt(id) then return nil end
   local g = FF.db.gear[id]
   if g == nil then
     if not FF.IsGear(id) then return nil end
