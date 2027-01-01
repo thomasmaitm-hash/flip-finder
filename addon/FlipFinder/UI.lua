@@ -214,6 +214,28 @@ end
 local soon
 -- kurz sammeln, dann einmal neu aufbauen
 local function later() if soon then return end soon = true; C_Timer.After(0.2, function() soon = nil; if stage then draw() else refresh() end end) end
+-- Das Spiel schickt zuerst nur einen Teil der Angebote. Solange der letzte Preis noch unter dem Händlerpreis liegt oder für die
+-- gewünschte Menge zu wenig da ist, wird der Rest nachgeladen; bis dahin warten die anderen Prüfungen
+local function loadMore(d, isCommodity, key, t)
+  local m, got = FF.more, 0
+  for _, o in ipairs(t) do got = got + o[2] end
+  local last = t[#t]
+  local need = last and (d.kind == "vendor" and last[1] < d.price or d.kind ~= "vendor" and got < (slot(d).want or d.list and d.n or 0))
+  local full
+  if isCommodity then full = AH.HasFullCommoditySearchResults(d.id) else full = AH.HasFullItemSearchResults(key) end
+  if not need or full then if m and m.key == d.key then FF.more = nil end return end
+  if m and m.key ~= d.key and GetTime() - m.at < 4 then return end
+  local pages = m and m.key == d.key and m.pages + 1 or 1
+  if pages > 30 then FF.more = nil return end
+  m = { key = d.key, at = GetTime(), pages = pages }; FF.more = m; asked[d.key] = d
+  local function go(try)
+    if not atAH or FF.more ~= m or stage then return end
+    if not AH.IsThrottledMessageSystemReady() then if try < 15 then C_Timer.After(0.2, function() go(try + 1) end) end return end
+    m.at = GetTime()
+    if isCommodity then AH.RequestMoreCommoditySearchResults(d.id) else AH.RequestMoreItemSearchResults(key) end
+  end
+  go(1)
+end
 -- Antwort des Auktionshauses für eine Karte übernehmen
 local function store(d, isCommodity, key)
   local s, all, at = slot(d), {}, {}
@@ -236,6 +258,7 @@ local function store(d, isCommodity, key)
     if d.green then if t[1] then x.minp = t[1][1] end FF.Depth(x, t, true, now); FF.depth[d.key] = x
     elseif plain then x.wall = FF.Wall(t, x.sold); x.wallAt = now; FF.Depth(x, t, false, now, d.id) end
   end
+  loadMore(d, isCommodity, key, t)
 end
 local function match(d, id, key)
   if d.id ~= id or d.no then return false end
@@ -292,7 +315,7 @@ function FF.Probe()
     local p, now = FF.probe, GetTime()
     if p and now - p.at < 5 then FF.Probe() return end
     FF.probe = nil
-    if FF.Busy() or FF.find and FF.find.busy or not AH.IsThrottledMessageSystemReady() then FF.Probe() return end
+    if FF.Busy() or FF.more and now - FF.more.at < 3 or FF.find and FF.find.busy or not AH.IsThrottledMessageSystemReady() then FF.Probe() return end
     local d = table.remove(FF.queue, 1)
     local key = d.itemKey or slot(d).itemKey or FF.KeyOf(d.id)
     if key and AH.GetItemKeyInfo(key) and not fresh(d) then
@@ -348,7 +371,9 @@ end
 -- Kaufen: ein Klick. Handelsware wird nur zum Preis auf der Karte (oder billiger) bestätigt, sonst fragt das Addon noch einmal.
 local function buy(d)
   if not atAH or stage then return end
-  local L, n = fresh(d), amount(d)
+  -- Bei Handelsware nennt das Spiel vor dem Kauf ohnehin den heutigen Preis; da reichen auch ältere Angebote für den ersten Klick
+  local old = slot(d).L
+  local L, n = fresh(d) or old and old.commodity and old.offers[1] and old or nil, amount(d)
   if not L then query(d); draw() return end
   local sum, got = FF.CostFor(L.offers, n)
   if got < 1 then return end
@@ -379,13 +404,29 @@ local function bought()
   FF.Bought(d.id, n, s.total, nil, d.kind == "flip" and d.fl and d.fl.target or d.kind == "fest" and d.c.target or nil, d.kind == "vendor" and d.price or nil); stage = nil
   local rest = s.batch and want > n and want - n or 0
   say(n .. "x " .. nameOf(d) .. " für " .. M(s.total) .. " gekauft. Die Ware kommt per Post." .. (rest > 0 and " Es fehlen noch " .. rest .. ", klicke dafür noch einmal." or ""))
-  slot(d).L = nil; slot(d).want = rest > 0 and rest or nil
+  -- Ausrüstung: gekaufte Teile streichen, dann geht der nächste Klick sofort. Steckten mehrere gleiche in einer Zeile, neu laden
+  local L, keep = slot(d).L, nil
+  if rest > 0 and s.got and L then
+    keep = true
+    for i = #L.offers, 1, -1 do
+      local o = L.offers[i]
+      if s.got[o[3]] then
+        if o[2] > 1 then keep = nil end
+        for k, a in ipairs(L.all) do if a[1] == o[1] then a[2] = a[2] - 1; if a[2] < 1 then table.remove(L.all, k) end break end end
+        table.remove(L.offers, i)
+      end
+    end
+    if not L.offers[1] then keep = nil end
+  end
+  if not keep then slot(d).L = nil end
+  slot(d).want = rest > 0 and rest or nil
   if d.entry then
     local e, l = d.entry, d.list
     e.n = e.n - n
     if e.n <= 0 then FF.DropEntry(l, e) elseif rest == 0 then slot(d).want = nil end
     if e.n <= 0 then openNext(d.key) else query(d) end
-  elseif rest > 0 or d.find then query(d)
+  elseif keep then draw()
+  elseif rest > 0 or d.find or d.kind == "vendor" then query(d) -- Händlerware bleibt stehen, solange noch etwas Billiges da ist
   else done[d.key] = GetTime(); openNext(d.key) end
   refresh()
 end
@@ -393,7 +434,7 @@ end
 function FF.BatchDone(auction)
   local s = stage
   if not s or not s.batch or not s.open[auction] then return end
-  s.n, s.total, s.left = s.n + 1, s.total + s.open[auction], s.left - 1; s.open[auction] = nil
+  s.n, s.total, s.left = s.n + 1, s.total + s.open[auction], s.left - 1; s.open[auction] = nil; s.got = s.got or {}; s.got[auction] = true
   if s.left <= 0 then FF.EndBatch() end
 end
 -- Alles gemeldet oder zu lange gewartet: verbuchen, was wirklich gekauft wurde
@@ -1169,6 +1210,7 @@ local function deals()
     d.tip = function(L) local n, gold = 0, GetMoney(); for _, o in ipairs(L.offers) do local k = math.min(o[2], math.floor(gold / o[1])); if o[1] >= price or k < 1 then break end n, gold = n + k, gold - k * o[1] end return n end
     -- Rangfolge nach dem wirklichen Gewinn der ganzen Menge, nicht nach dem billigsten Stück
     local L, each = fresh(d), price - x.minp
+    if L and d.tip(L) < 1 then return end
     if L then local n = amount(d); local sum, got = FF.CostFor(L.offers, n); if got > 0 then each = price - sum / got end end
     put(d, each, 1, 0)
   end
@@ -1887,6 +1929,8 @@ function E.OWNED_AUCTIONS_UPDATED()
 end
 function E.AUCTION_CANCELED() FF.QueryOwned() end
 function E.COMMODITY_SEARCH_RESULTS_UPDATED(id) FF.Results(true, id) end
+E.COMMODITY_SEARCH_RESULTS_ADDED = E.COMMODITY_SEARCH_RESULTS_UPDATED
+function E.ITEM_SEARCH_RESULTS_ADDED(key) FF.Results(false, key.itemID, key) end
 function E.ITEM_SEARCH_RESULTS_UPDATED(key) FF.Results(false, key.itemID, key) end
 function E.ITEM_KEY_ITEM_INFO_RECEIVED()
   if page ~= "buy" or FF.nameWait then return end
