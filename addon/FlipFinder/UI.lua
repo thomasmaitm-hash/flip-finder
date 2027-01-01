@@ -682,10 +682,18 @@ function D_.buy(d, x)
   end) end
 end
 -- Anzahlung für die ganze Menge, das Spiel rechnet sie aus. Sie kommt zurück, sobald die Ware verkauft ist.
+-- Handelsware kommt als ein Bündel ins Auktionshaus, Ausrüstung Stück für Stück. Welche Art es ist, sagt das Spiel
+-- für genau das Item in der Tasche; die Antwort der Preissuche zählt nur, wenn es das nicht weiß
+function FF.Bundle(d)
+  local s = AH.GetItemCommodityStatus and d.loc and d.loc:IsValid() and AH.GetItemCommodityStatus(d.loc)
+  if s == 2 then return true elseif s == 1 then return false end
+  local info = d.itemKey and AH.GetItemKeyInfo(d.itemKey)
+  return live ~= nil and live.commodity or info ~= nil and info.isCommodity == true
+end
 function FF.Deposit(d, n)
   if not atAH or not live or not d.loc or not d.loc:IsValid() then return end
   local dep
-  if live.commodity then dep = AH.CalculateCommodityDeposit and AH.CalculateCommodityDeposit(d.id, db.dur, n)
+  if FF.Bundle(d) then dep = AH.CalculateCommodityDeposit and AH.CalculateCommodityDeposit(d.id, db.dur, n)
   else dep = AH.CalculateItemDeposit and AH.CalculateItemDeposit(d.loc, db.dur, n) end
   if dep and dep > 0 then FF.LearnDeposit(d.id, dep / n) end
   return dep
@@ -724,7 +732,7 @@ function D_.sell(d, x)
   end
   if not atAH or not live then openAH() else
     inpOn = true; buyInputs(false); priceBox:Show(); pL:Show(); durBtn:Show(); tL:Show(); durBtn.label:SetText(DURATION[db.dur]); qtyBox:ClearAllPoints(); qtyBox:SetPoint("BOTTOMLEFT", 120, 0); qL:ClearAllPoints(); qL:SetPoint("TOPLEFT", 120, 0)
-    setButton(1, stage and (stage.wait and "Wird eingestellt …" or "Bestätigen: " .. n .. "x einstellen") or n .. "x einstellen", FF.Post, price ~= nil and not (stage and stage.wait))
+    setButton(1, stage and (stage.wait and "Wird eingestellt …" or "Bestätigen: " .. n .. "x einstellen") or n .. (n == 1 and "x einstellen" or FF.Bundle(d) and "x als Bündel einstellen" or "x einzeln einstellen"), FF.Post, price ~= nil and not (stage and stage.wait))
   end
   setButton(2, "Überspringen", function() skipped[d.key] = true; nextRow() end)
   if FF.tour or db.keep[d.id] then
@@ -1071,7 +1079,7 @@ function FF.Post()
   local name = itemName(d.id); if name then db.names[name] = d.id end
   if d.name then db.names[d.name] = d.id end
   local again
-  if live.commodity then
+  if FF.Bundle(d) then
     if stage then AH.ConfirmPostCommodity(d.loc, db.dur, n, price) else again = AH.PostCommodity(d.loc, db.dur, n, price) end
   else
     if stage then AH.ConfirmPostItem(d.loc, db.dur, n, nil, price) else again = AH.PostItem(d.loc, db.dur, n, nil, price) end
