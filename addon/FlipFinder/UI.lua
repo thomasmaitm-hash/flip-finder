@@ -703,6 +703,30 @@ local function lines(parent, n, w)
 end
 -- Aufgeklappter Teil: Verlauf, Angebote, Rechnung. Es ist immer nur eine Karte offen, deshalb genügt einer.
 local OFFERS, BILL = 6, 8
+-- Unter „Verkaufen“ stehen die Einzelheiten in einem eigenen Fenster rechts daneben, sonst in der Karte
+local PW = 330
+local panel
+-- Plätze in der Karte (nebeneinander) oder im Fenster rechts (untereinander)
+local function layout(aside)
+  if det.aside == aside then return end
+  det.aside = aside
+  local x2, x3, w = aside and 16 or 282, aside and 16 or 460, aside and PW - 32 or 162
+  det:SetWidth(aside and PW or CW); det.plotW, det.plotH, det.most = aside and PW - 32 or 244, aside and 92 or 112, aside and 4 or OFFERS; det.plot:SetSize(det.plotW, det.plotH)
+  det.h2:ClearAllPoints(); det.h2:SetPoint("TOPLEFT", x2, aside and -126 or 0)
+  for i, b in ipairs(det.rows) do b:SetWidth(aside and w + 12 or w); b:ClearAllPoints(); b:SetPoint("TOPLEFT", x2 - 6, (aside and -146 or -20) - (i - 1) * 19) end
+  det.billY = nil
+  det.billX = x3; det.note:SetWidth((aside and PW or CW) - 32)
+end
+-- Rechnung unter y einreihen
+local function placeBill(y)
+  if det.billY == y then return end
+  det.billY = y
+  det.h3:ClearAllPoints(); det.h3:SetPoint("TOPLEFT", det.billX, -y)
+  for i, r in ipairs(det.bill) do
+    r.l:ClearAllPoints(); r.l:SetPoint("TOPLEFT", det.billX, -y - 22 - (i - 1) * 19)
+    r.v:ClearAllPoints(); r.v:SetPoint("TOPRIGHT", -16, -y - 22 - (i - 1) * 19)
+  end
+end
 local function makeDetail()
   det = CreateFrame("Frame", nil, list.child); det:SetSize(CW, 10); det:Hide()
   det.h1, det.h2, det.h3 = K.Text(det, 12, "text", true), K.Text(det, 12, "text", true), K.Text(det, 12, "text", true)
@@ -734,10 +758,11 @@ local function makeDetail()
   det:SetScript("OnMouseWheel", function(_, delta)
     local d = det.d
     local L = d and slot(d).L
-    if L and det.offers and #L.all > OFFERS + 1 and det.overOffers() then det.from = math.max(0, math.min(#L.all - OFFERS - 1, (det.from or 0) - delta * 3)); draw()
-    else list:To(list.offset - delta * 64) end
+    if L and det.offers and #L.all > det.most + 1 and det.overOffers() then det.from = math.max(0, math.min(#L.all - det.most - 1, (det.from or 0) - delta * 3)); draw()
+    elseif not det.aside then list:To(list.offset - delta * 64) end
   end)
   function det.overOffers()
+    if det.aside then return true end
     if not GetCursorPosition or not det:GetLeft() then return false end
     local x = GetCursorPosition() / det:GetEffectiveScale() - det:GetLeft()
     return x > 270 and x < 446
@@ -751,7 +776,7 @@ local function fillDetail(d, n, keepPrice)
   det.d, det.offers = d, m.offers
   -- Verlauf
   local v, q = FF.History(d.id or 0)
-  local has = det.graph.draw(v, q, 244, 112, m.fan, true)
+  local has = det.graph.draw(v, q, det.plotW, det.plotH, m.fan, true)
   det.h1:SetText("Preis der letzten 30 Tage"); det.empty:SetText(has and "" or d.green or d.no and "Für einzelne Varianten gibt es keinen Verlauf." or "Für dieses Item gibt es keinen Verlauf.")
   -- Angebote oder Zutaten
   for _, r in ipairs(det.rows) do r:Hide(); r.upTo = nil; r.mark:Hide() end
@@ -768,7 +793,7 @@ local function fillDetail(d, n, keepPrice)
     elseif not L then put(1, s.busy and "Lädt …" or s.late and "Keine Antwort" or "Noch nicht geladen", ""); used = 1
     elseif #L.all == 0 then put(1, "Gerade keine", ""); used = 1
     else
-      local max, seen, from = #L.all > OFFERS + 1 and OFFERS or OFFERS + 1, 0, det.from or 0
+      local max, seen, from = #L.all > det.most + 1 and det.most or det.most + 1, 0, det.from or 0
       local buying = d.kind ~= "bag" and d.kind ~= "own"
       for i, o in ipairs(L.all) do
         local free = o[2] - o[3]
@@ -780,11 +805,11 @@ local function fillDetail(d, n, keepPrice)
           used = used + 1; put(used, text, G(o[1]), m.max and o[1] > m.max and "faint" or nil, buying and free > 0 and seen or nil, take > 0)
         end
       end
-      if #L.all > OFFERS + 1 then local left = #L.all - from - max; used = used + 1; put(used, left > 0 and "und " .. left .. " weitere Preise" or "Ende der Liste", "", "faint") end
+      if #L.all > det.most + 1 then local left = #L.all - from - max; used = used + 1; put(used, left > 0 and "und " .. left .. " weitere Preise" or "Ende der Liste", "", "faint") end
     end
   else
     det.h2:SetText(m.h2 or "")
-    for i, l in ipairs(m.t2 or {}) do if i <= OFFERS + 1 then put(i, l[1], l[2]); used = i end end
+    for i, l in ipairs(m.t2 or {}) do if i <= det.most + 1 then put(i, l[1], l[2]); used = i end end
   end
   -- Rechnung
   det.h3:SetText(#m.t3 > 0 and "Rechnung" or "")
@@ -794,7 +819,10 @@ local function fillDetail(d, n, keepPrice)
     if l and k < BILL then k = k + 1; local r = det.bill[k]; r.l:SetText(l[1]); r.v:SetText(l[2]); r.v:Color(l[3] or "text") end
   end
   for i = k + 1, BILL do det.bill[i].l:SetText(""); det.bill[i].v:SetText("") end
-  local h = 22 + math.max(118, k * 19, used * 19)
+  local h
+  if det.aside then
+    placeBill(146 + used * 19 + 14); h = det.billY + 22 + k * 19
+  else placeBill(0); h = 22 + math.max(118, k * 19, used * 19) end
   det.note:ClearAllPoints(); det.note:SetPoint("TOPLEFT", 16, -h - 4)
   h = h + noteHeight(m.note)
   -- Preisfeld und Knöpfe
@@ -809,13 +837,45 @@ local function fillDetail(d, n, keepPrice)
     det.pl:ClearAllPoints(); det.pl:SetPoint("TOPLEFT", 16, -h - 11)
     det.price:ClearAllPoints(); det.price:SetPoint("TOPLEFT", 116, -h - 4)
     if not keepPrice then local p = priceOf(d); det.price.box:SetText(p and M(p) or ""); det.price.edge:Set("line") end
-    local tx = 244
+    local tx = det.aside and 16 or 244
+    if det.aside then h = h + 38 end
     for i, b in ipairs(det.time) do b:ClearAllPoints(); b:SetPoint("TOPLEFT", tx, -h - 4); b:Style(db.dur == i and "accent" or "chip"); tx = tx + b:GetWidth() + 6 end
   end
   if bag or m.a or m.b then h = h + 36 end
   h = h + 10
   det:SetHeight(h)
   return h
+end
+
+-- Fenster direkt rechts neben der angeklickten Zeile
+local function makePanel()
+  panel = CreateFrame("Frame", nil, f); panel:SetSize(PW, 556); panel:EnableMouse(true); panel:SetClampedToScreen(true); panel:Hide()
+  panel:SetFrameLevel(f:GetFrameLevel() + 40)
+  K.Fill(panel, 18, "window"); K.Edge(panel, 18, "edge")
+  panel.ic = K.ItemIconFrame(panel); panel.ic:SetPoint("TOPLEFT", 16, -16); panel.ic:EnableMouse(true)
+  panel.ic:SetScript("OnEnter", function(self) if det.d and det.d.id then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); FF.RowTip(det.d); GameTooltip:Show() end end)
+  panel.ic:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  panel.name, panel.sub = K.Text(panel, 14, "text", true), K.Text(panel, 12, "muted")
+  panel.name:SetPoint("TOPLEFT", 62, -18); panel.name:SetWidth(PW - 110); panel.sub:SetPoint("TOPLEFT", 62, -37); panel.sub:SetWidth(PW - 80)
+  local x = CreateFrame("Button", nil, panel); x:SetSize(28, 28); x:SetPoint("TOPRIGHT", -12, -12)
+  local icon = K.Image(x, "i_x.tga", 18, "muted"); icon:SetPoint("CENTER")
+  x:SetScript("OnEnter", function() K.Tint(icon, "text") end); x:SetScript("OnLeave", function() K.Tint(icon, "muted") end)
+  x:SetScript("OnClick", function() open = nil; draw() end)
+  panel.close = x
+  panel.go = K.Button(panel, "", PW - 32, 36, "gold", function() local o = panel.face; if o and o.go and not o.off then o.go() end end); panel.go:SetPoint("BOTTOM", 0, 16)
+end
+local function showPanel(d, n, o, col, keepPrice, y)
+  if not panel then makePanel() end
+  layout(true)
+  panel.face = o
+  panel.ic:Set(d.icon or C_Item.GetItemIconByID(d.id) or 134400, col)
+  panel.name:SetText(nameOf(d)); panel.name:Color(col)
+  panel.sub:SetText(d.kind == "own" and count(d.n) .. " Stück eingestellt" or "Du hast " .. count(d.n) .. " Stück")
+  panel.go:Label(d.kind == "bag" and o.btn == "Einstellen" and n .. " Stück einstellen" or o.btn); panel.go:Style(o.style or "gold"); panel.go:Active(not o.off)
+  det:SetParent(panel); det:ClearAllPoints(); det:SetPoint("TOPLEFT", 0, -70); det:SetFrameLevel(panel:GetFrameLevel() + 2); det:Show()
+  -- auf Höhe der Zeile, auch beim Scrollen nie weiter oben oder unten als die Liste; der Bildschirmrand schiebt es nur so weit wie nötig
+  panel:ClearAllPoints(); panel:SetPoint("TOPLEFT", f, "TOPRIGHT", 4, -math.max(HEAD, math.min(556 - 92, HEAD + y - list.offset)))
+  panel:SetHeight(math.max(400, 70 + fillDetail(d, n, keepPrice) + 58)); panel:Show()
 end
 
 function POOL.card()
@@ -833,6 +893,9 @@ function POOL.card()
   c.ic:SetScript("OnEnter", function(self) if c.d and c.d.id then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); FF.RowTip(c.d); GameTooltip:Show() end end)
   c.ic:SetScript("OnLeave", function() GameTooltip:Hide() end)
   c.ic:SetScript("OnMouseUp", function(_, btn) c:GetScript("OnMouseUp")(c, btn) end)
+  -- wie viele man davon hat, unten rechts am Symbol wie in der Tasche
+  c.have = CreateFrame("Frame", nil, c); c.have:SetHeight(16); c.have:SetPoint("BOTTOMRIGHT", c.ic, "BOTTOMRIGHT", 5, -5); c.have:SetFrameLevel(c.ic:GetFrameLevel() + 3); K.Fill(c.have, 7, "window")
+  c.have.t = K.Text(c.have, 12, "text", true); c.have.t:SetPoint("CENTER")
   c.name, c.sub = K.Text(c, 14, "text", true), K.Text(c, 12, "muted"); c.name:SetPoint("TOPLEFT", 56, -12); c.sub:SetPoint("TOPLEFT", 56, -31)
   c.risk, c.rl = K.Text(c, 13, "accent", true), K.Text(c, 11, "faint"); c.risk:SetPoint("TOPLEFT", 326, -13); c.rl:SetPoint("TOPLEFT", 326, -31)
   c.gain, c.gl = K.Text(c, 13, "text", true), K.Text(c, 11, "faint")
@@ -860,6 +923,8 @@ function POOL.card()
     c.ic.icon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400)
     local col = d.id and quality(d.link and not d.no and d.link or d.id) or K.C.text
     c.ic:Set(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400, col)
+    local stock = d.kind == "bag" or d.kind == "own"
+    c.have:SetShown(stock); if stock then c.have.t:SetText(count(d.n)); c.have:SetWidth(math.ceil(c.have.t:GetStringWidth()) + 10) end
     c.name:SetText(nameOf(d)); c.name:Color(col); c.sub:SetText(o.sub or ""); c.sub:Color(o.warn or "muted")
     local word, wc = o.word, o.wc
     if o.risk then word, wc = RN[o.risk], RC[o.risk] end
@@ -873,7 +938,10 @@ function POOL.card()
     if o.btn then c.btn:Label(o.btn); c.btn:Style(o.style or "gold"); c.btn:Active(not o.off) end
     c:Highlight(open == d.key or e.first or false)
     local h = CARD
-    if open == d.key then
+    if open == d.key and stock then showPanel(d, n, o, col, keepPrice, e.y)
+    elseif open == d.key then
+      if panel then panel:Hide() end
+      layout(false)
       det:SetParent(c); det:ClearAllPoints(); det:SetPoint("TOPLEFT", 0, -64); det:SetFrameLevel(c:GetFrameLevel() + 2); det:Show()
       h = 64 + fillDetail(d, n, keepPrice)
     end
@@ -1018,13 +1086,14 @@ local function paint(keepPrice)
       local w = widget(e, i, used)
       used[w] = true
       if isOpen then seenOpen = true end
+      e.y = y
       e.h = w.show(e, keepPrice); h = e.h
       w:ClearAllPoints(); w:SetPoint("TOPLEFT", 0, -y); w:Show()
     end
     y = y + h + GAP
   end
   for _, p in pairs(pools) do for _, w in ipairs(p) do if not used[w] then w:Hide(); if w.key and live[w.key] == w then live[w.key] = nil end w.key = nil end end end
-  if not seenOpen and det then det:Hide(); det.d = nil end
+  if not seenOpen and det then det:Hide(); det.d = nil; if panel then panel:Hide() end end
   drawing = nil
   list:Fit(y + 4)
 end
