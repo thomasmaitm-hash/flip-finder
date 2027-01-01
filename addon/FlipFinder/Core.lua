@@ -141,11 +141,33 @@ function FF.Next(offers, sold, cap)
   end
   return best
 end
-function FF.Depth(x, offers, own, now)
-  x.next, x.nextAt = FF.Next(offers, x.sold, own and FF.Halfway(x.minp, x.target) or FF.SellAt(x)), now
+function FF.Depth(x, offers, own, now, id)
+  local ref, calm
+  if id and not own then ref, calm = FF.Usual(id, x) end
+  x.next, x.nextAt = FF.Next(offers, x.sold, own and FF.Halfway(x.minp, x.target) or calm and math.floor(ref * FF.AIM) or FF.SellAt(x)), now
   x.seen = x.seen or offers[1] and offers[1][1]
 end
 -- way: 1 = eigenes AH, 2 = von Blackwater, 3 = zu Blackwater
+
+-- ---------- Schnäppchen ----------
+-- Ein einzelnes Angebot liegt weit unter dem üblichen Preis, während der übrige Markt ruhig bleibt. Gemessen am 01.01.2027 über
+-- 35 Tage im Auktionshaus PvE EU Allianz: Verlust bei etwa 4 von 100 Käufen. Fällt dagegen der ganze Markt, fiel er meist
+-- weiter, und solche Käufe brachten Verlust. Darum zählen sie nicht.
+FF.CHEAP, FF.AIM = 0.8, 0.9 -- kaufen unter 80 %, verkaufen für 90 % des üblichen billigsten Angebots
+local function mid(t) table.sort(t); return #t > 0 and (t[math.ceil(#t / 2)] + t[math.floor(#t / 2) + 1 > #t and #t or math.floor(#t / 2) + 1]) / 2 end
+-- üblicher Preis und ob der Markt ruhig ist; nil = zu wenig Daten
+function FF.Usual(id, x)
+  if x.rare or not x.usual or (x.sold or 0) < 1 then return nil end
+  if x.calm == nil then
+    local v, ten, three = FF.History(id), {}, {}
+    for i = math.max(1, #v - 10), #v - 1 do if v[i] > 0 then ten[#ten + 1] = v[i]; if i >= #v - 3 then three[#three + 1] = v[i] end end end
+    local n, m = #ten, mid(ten)
+    x.calm = n >= 8 and #three > 0 and (x.base or x.mkt) > m * 0.85 and mid(three) > m * 0.9 and x.dir ~= 1
+  end
+  return math.min(math.floor(x.usual / 1.1), x.target, x.mkt), x.calm
+end
+-- Gold für eine Ware: höchstens ein Fünftel von dem, was man hat
+function FF.Share(money) return math.floor(money / 5) end
 
 -- ---------- Risiko und Anzahlung ----------
 -- Gemessen an 1.600 Käufen der letzten 25 Tage (EU): wie oft der vorsichtige Preis in 3 Tagen nicht erreicht wurde,
@@ -203,7 +225,10 @@ end
 -- Anzahlung, die im Schnitt verloren geht, bis ein Stück verkauft ist: abgelaufene Tage mal Auktionen am Tag
 function FF.Lost(id, x, level)
   local each = FF.DepositOne(id)
-  return each and math.ceil(each * FF.RISK[level or FF.Risk(id, x)][2] * 24 / FF.HOURS[FF.db.dur]) or 0, each
+  local days = FF.RISK[level or FF.Risk(id, x)][2]
+  -- im eigenen Haus wird etwa ein Fünftel der EU-Menge verkauft; was selten weggeht, läuft mehrmals ab
+  if x.sold and x.sold >= 1 and x.sold < 5 then days = math.max(days, math.min(7, 5 / x.sold)) end
+  return each and math.ceil(each * days * 24 / FF.HOURS[FF.db.dur]) or 0, each
 end
 
 function FF.Flip(id, way, minp, own)
@@ -212,6 +237,9 @@ function FF.Flip(id, way, minp, own)
   if not b or not x or x.sold < 1 then return nil end
   -- in einem fremden Haus höchstens das dort günstigste Angebot ansetzen
   local target = own and FF.Halfway(minp or x.minp, x.target) or from == to and FF.SellAt(x) or math.min(x.target, x.minp, x.low3 or x.target)
+  local ref, calm
+  if not own and from == to then ref, calm = FF.Usual(id, x) end
+  if calm then target = math.max(1, math.floor(ref * FF.AIM)) end
   if x.next and (own or from == to) then target = math.min(target, x.next) end
   local income = FF.Net(target, way == 3 and 0.15 or FF.CUT)
   minp = minp or b.minp
@@ -220,6 +248,10 @@ function FF.Flip(id, way, minp, own)
   -- nur rechnen, wo es etwas zu gewinnen gibt; in einem fremden Haus gelten andere Anzahlungen
   if profit > 0 then
     risk, note = FF.Risk(id, x)
+    if calm then
+      risk, note = 1, "Der Markt ist ruhig, nur dieses Angebot ist zu billig. In der Nachrechnung brachten 4 von 100 solchen Käufen Verlust."
+      if x.sold < 5 then risk, note = 2, "Wird selten verkauft. Rechne mit ein paar Tagen, bis es weg ist. In der Nachrechnung brachten 4 von 100 solchen Käufen Verlust." end
+    end
     if way ~= 3 then lost, dep = FF.Lost(id, x, risk) end
     profit, income = profit - lost, income - lost
   end
@@ -227,8 +259,11 @@ function FF.Flip(id, way, minp, own)
   if profit > minp * 3 then why = "Der Gewinn ist unglaubwürdig hoch. Meist steckt ein einzelnes Fantasie-Angebot dahinter."
   elseif not own and from == to and x.qty and x.qty > x.sold * 10 then why = "Es liegt mehr Ware im Auktionshaus, als in 10 Tagen verkauft wird."
   elseif x.dir == 0 and x.mkt < target * 0.7 then why = "Wird selten verkauft, und der Marktwert liegt weit unter dem üblichen Preis." end
+  if calm and why and profit <= minp * 3 then why = nil end
   if why then risk, note = 3, why elseif risk == 3 and not own and not x.rare then why = note end
-  return { buy = minp, max = math.floor(income / FF.MARGIN), target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why, risk = risk or 3, note = note, dep = dep, lost = lost }
+  local max = math.floor(income / FF.MARGIN)
+  if calm then max = math.min(max, math.floor(ref * FF.CHEAP)) end
+  return { deal = calm and not why, ref = ref, buy = minp, max = max, target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why, risk = risk or 3, note = note, dep = dep, lost = lost }
 end
 -- Kosten für n Stück aus den Angeboten { {preis, menge}, ... }, billigste zuerst
 function FF.CostFor(offers, n)
@@ -438,9 +473,7 @@ function FF.LastStart(start, id)
   local s = D.laststart and D.laststart[FF.key]
   return s and tonumber(s:match((";%d:%d:(%%d+);"):format(start, id)))
 end
--- Kaufempfehlungen für ein Budget, beste zuerst; dazu Einsatz und erwarteter Gewinn.
--- Höchstpreis = Verkaufspreis nach Gebühr geteilt durch FACTOR, wie bei den Flips
-local FACTOR = FF.MARGIN
+-- Einkäufe für kommende Feiertage, beste zuerst; dazu Einsatz und erwarteter Gewinn.
 function FF.Fest()
   local fest, now = {}, GetServerTime()
   for _, p in ipairs(D.plans or {}) do
@@ -471,11 +504,6 @@ function FF.Tips(money, skip)
         target = math.floor(target * k)
         c = { why = "Feiertag", target = target, max = math.floor(FF.Net(target) / (own and 1.15 or 1.5)), sell = date("!am %d.%m.", e[4]), body = e[1] .. " beginnt am " .. date("!%d.%m.", e[4]) .. (own and " Zum letzten Start kostete es bei dir etwa " .. FF.Money(own) .. ". Erst einmal gemessen." or " Beim letzten Mal war es zum Start viel teurer. Das ist erst einmal gemessen.") }
       end
-    end
-    if not c and x.dir >= 3 and x.sold >= 20 and (x.qty or 0) <= x.sold * 10 then
-      -- nach der Prüfung der Angebote zählt auch hier das nächste nach dem eigenen Kauf
-      local sell = x.next and math.min(FF.SellAt(x), x.next) or FF.SellAt(x)
-      c = { why = x.dir >= 5 and "Preis steigt" or "Schnäppchen", target = sell, max = math.floor(FF.Net(sell) / FACTOR), sell = "in 1-2 Tagen", body = x.dir >= 5 and "Es liegt weit unter dem üblichen Preis, und der Preis steigt wohl noch." or "Es liegt weit unter dem üblichen Preis und verkauft sich jeden Tag gut." }
     end
     if c and not (skip and skip(id)) and x.minp >= 100 and x.minp <= c.max then
       c.risk, c.note = FF.Risk(id, x)
@@ -683,7 +711,7 @@ function FF.Home()
   end
   return db.lists[db.home], db.home
 end
-function FF.AddItem(id, n) put(FF.Home(), id, n) end
+function FF.AddItem(id, n) local l = FF.Home(); l.open = true; put(l, id, n) end
 -- löscht eine Liste oder einen Reiter und zeigt danach die eigene Liste
 function FF.RemoveList(i)
   local db = FF.db
@@ -743,7 +771,7 @@ function FF.Paid(id)
   if s and s[1] > 0 then return s[2] / s[1] end
   return FF.db.paid[id]
 end
-function FF.Bought(id, n, total, byMail)
+function FF.Bought(id, n, total, byMail, plan)
   if byMail then
     -- im Addon gekaufte Ware ist schon verbucht, ihre Post nicht noch einmal zählen
     local known = math.min(n, FF.db.pend[id] or 0)
@@ -755,7 +783,7 @@ function FF.Bought(id, n, total, byMail)
   total = math.floor(total + 0.5)
   addStock(id, n, total)
   FF.db.paid[id] = math.floor(total / n + 0.5)
-  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total })
+  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total, plan = plan, left = n })
 end
 function FF.Sold(id, name, n, gross, fee)
   local e = { t = GetServerTime(), k = "S", id = id, name = name, n = n, sum = gross - fee, fee = fee, cost = 0, own = n }
@@ -763,6 +791,12 @@ function FF.Sold(id, name, n, gross, fee)
   if s and s[1] > 0 then
     local m = math.min(n, s[1]); local c = math.floor(s[2] * m / s[1] + 0.5)
     e.cost, e.own = c, n - m
+    -- im Verlauf steht bei jedem Einkauf, wie viel davon noch nicht verkauft ist
+    local rest = m
+    for _, b in ipairs(FF.db.book) do
+      if rest <= 0 then break end
+      if b.k == "B" and b.id == id and (b.left or 0) > 0 then local k = math.min(rest, b.left); b.left, rest = b.left - k, rest - k end
+    end
     s[1], s[2] = s[1] - m, s[2] - c
     if s[1] <= 0 then FF.db.stock[id] = nil end
   end
@@ -854,6 +888,7 @@ function FF.Init()
   db.automail = nil -- die Post wird nur noch auf Knopfdruck geholt
   if db.key ~= "F" and db.key ~= "" then db.key = "SPACE" end; db.keep = db.keep or {}
   if db.auto == nil then db.auto = true end -- öffnet sich mit dem Auktionshaus
+  for k, v in pairs({ sound = true }) do if db[k] == nil then db[k] = v end end
   db.greens, db.budget, db.purse, db.way = nil, nil, nil, nil -- gab es nur bis Version 3
   return db
 end
