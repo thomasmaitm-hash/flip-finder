@@ -58,3 +58,13 @@ for i, (s, avg) in info.items():
     a, b = at(i, N - 1, 0), mid(i, 0, 14, 1, 8)
     if s >= 20 and a and b and b >= 200 and not .6 < a / b < 1.6: o.append((a / b, name.get(i), a, b, s))
 for r, n, a, b, s in sorted(o)[:12] + sorted(o)[-12:]: print(f'{r:.2f}x | {n} | gestern {g(a)}, sonst {g(b)} | {s:.0f}/Tag')
+print('\n== Schnäppchen: billigstes Angebot weit unter einem stabilen Preis (Stand der Datei, kann schon weg sein) ==')
+# am 01.01.2027 über 35 Tage nachgerechnet: etwa 4 % der Käufe mit Verlust, der Großteil des Gewinns bei selten verkauften Waren
+L = [(i, x[-1], [y for y in x[-11:-1] if y and y[0] and y[1]]) for i, x in ((int(k), v) for k, v in I.items()) if x[-1] and x[-1][0] and x[-1][1]]
+o = []
+for i, x, v in L:
+    s, avg = info.get(i, (0, None))
+    if s < 1 or len(v) < 8 or x[1] < .85 * st.median(y[1] for y in v): continue
+    ref = min(z for z in (st.median(y[0] for y in v), avg, x[1]) if z) * .9; gain = ref * .95 - x[0]
+    if x[0] < .8 * ref / .9 and gain >= 300: o.append((gain, name.get(i), x[0], ref, s))
+for a, n, c, r, s in sorted(o, reverse=True)[:12]: print(f'{n} | kaufen {g(c)}, einstellen {g(r)}, Gewinn {g(a)} | {s:.0f} Verkäufe/Tag EU')
