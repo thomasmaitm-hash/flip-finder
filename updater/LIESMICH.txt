@@ -5,9 +5,9 @@ INSTALLIEREN ODER AKTUALISIEREN
 2. Diese Zip vollständig entpacken.
 3. "Installieren.cmd" doppelklicken. Warnt Windows, auf "Weitere Informationen" und "Trotzdem ausführen" klicken.
 4. Falls gefragt: den Ordner von WoW Forever auswählen (darin liegt "Interface").
-5. WoW starten, /goblin eingeben.
+5. WoW starten und das Auktionshaus öffnen. Market Goblin geht von selbst auf, unterwegs mit /goblin.
 
-Deine Einkaufslisten bleiben beim Aktualisieren erhalten.
+Deine Einkaufslisten und deine Buchhaltung bleiben beim Aktualisieren erhalten.
 Die Preise und Prognosen werden danach stündlich geladen, solange der PC läuft.
 Ist WoW gerade offen, holt /reload die neuen Preise ins Spiel.
 "Updater-entfernen.cmd" schaltet die automatischen Updates wieder ab.

@@ -67,7 +67,7 @@ if ($Install) {
     $addons = Find-Addons
     $target = Join-Path $addons 'FlipFinder'
     New-Item -ItemType Directory -Force -Path $dir, $target | Out-Null
-    foreach ($f in 'FlipFinder.toc', 'Core.lua', 'UI.lua') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "FlipFinder\$f") -Destination $target -Force }
+    foreach ($f in 'FlipFinder.toc', 'Core.lua', 'Kit.lua', 'UI.lua', 'Tooltip.lua', 'Media') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "FlipFinder\$f") -Destination $target -Recurse -Force }
     # vorhandene Preise nicht durch die leere Startdatei ersetzen
     if (-not (Test-Path -LiteralPath (Join-Path $target 'Data.lua'))) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'FlipFinder\Data.lua') -Destination $target }
     foreach ($f in 'updater.ps1', 'Prices.cs', 'unsichtbar.js', 'model.txt', 'news.txt') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $dir -Force }

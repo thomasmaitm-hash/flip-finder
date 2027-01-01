@@ -1,8 +1,10 @@
 ## Interface: 16001
 ## Title: Market Goblin
-## Notes: Flips, Einkaufslisten, Verkaufspreise, Rezepte und Kursverlauf. Data by Umbral Market (umbralmarket.com/forever)
-## Version: 3.18.2
+## Notes: Günstige Angebote finden, einkaufen, herstellen und verkaufen. Data by Umbral Market (umbralmarket.com/forever)
+## Version: 4.0.0
 ## SavedVariables: FlipFinderDB
 Data.lua
 Core.lua
+Kit.lua
 UI.lua
+Tooltip.lua

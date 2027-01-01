@@ -35,6 +35,7 @@ public static class Prices {
   }
   internal static object[] Arr(object o) { return (object[])o; }
   internal static double Num(object o) { return o == null ? 0 : Convert.ToDouble(o, Inv); }
+  static double Mid(IEnumerable<double> x) { var w = x.OrderBy(y => y).ToList(); return (w[(w.Count - 1) / 2] + w[w.Count / 2]) / 2; }
   static string S(double d) { return Math.Floor(d + 0.5).ToString("0", Inv); }
 
   // Texte aus news.txt als Lua-Zeichenkette; nichts daraus darf als Code gelten
@@ -121,7 +122,7 @@ public static class Prices {
             if (avg > 0) sales[i] = i.ToString(Inv) + ":" + sold.ToString("0.#", Inv) + ":" + S(avg);
             continue;
           }
-          good[i] = new Row { Min = Num(r[mi]), Mkt = Num(r[mk]), Target = avg > 0 ? Math.Min(med, avg) : med, Sold = sold, Qty = Num(r[qt]) };
+          good[i] = new Row { Min = Num(r[mi]), Mkt = Num(r[mk]), Target = avg > 0 ? Math.Min(med, avg) : med, Sold = sold, Qty = Num(r[qt]), Avg = avg };
         }
         total += good.Count; keys.Add(key); rows[key] = good;
         if (fac == "neutral") continue;
@@ -141,9 +142,15 @@ public static class Prices {
       // tiefster Preis der letzten 3 vollen Tage, ohne heute
       var last = v.Take(Math.Max(0, v.Length - 1)).Skip(Math.Max(0, v.Length - 4)).Where(y => y != null && Num(Arr(y)[0]) > 0).Select(y => Num(Arr(y)[0])).ToList();
       if (last.Count > 0) r.Low3 = last.Min();
+      // üblicher Preis für Schnäppchen, nur solange der Markt ruhig ist: in den 10 Tagen davor nicht abgerutscht (gemessen, siehe Core.lua)
+      var now = v.Length > 0 ? v[v.Length - 1] as object[] : null; var ten = v.Take(Math.Max(0, v.Length - 1)).Skip(Math.Max(0, v.Length - 11)).Where(y => y != null && Num(Arr(y)[0]) > 0 && Num(Arr(y)[1]) > 0).Select(y => Arr(y)).ToList();
+      if (now != null && Num(now[1]) > 0 && ten.Count >= 8 && r.Sold >= 1) {
+        double m = Mid(ten.Select(y => Num(y[1]))), three = Mid(ten.Skip(ten.Count - 3).Select(y => Num(y[1])));
+        if (Num(now[1]) >= 0.85 * m && three >= 0.9 * m) { r.Bar = Math.Min(Mid(ten.Select(y => Num(y[0]))), Num(now[1])); if (r.Avg > 0) r.Bar = Math.Min(r.Bar, r.Avg); }
+      }
       if (low.Count >= 4) r.Low = Math.Round((low[(low.Count - 1) / 2] + low[low.Count / 2]) / 2);
     }
-    var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi), S(p.Value.Qty), S(p.Value.Low), S(p.Value.Low3)))) + "\"").ToList();
+    var houses = keys.Select(k => "[\"" + k + "\"]=\"" + string.Join(";", rows[k].Select(p => string.Join(":", p.Key.ToString(Inv), S(p.Value.Min), S(p.Value.Mkt), S(p.Value.Target), S(p.Value.Sold), p.Value.Dir.ToString(Inv), S(p.Value.Lo), S(p.Value.Hi), S(p.Value.Qty), S(p.Value.Low), S(p.Value.Low3), S(p.Value.Bar)))) + "\"").ToList();
     var history = hist.Select(p => "[\"" + p.Key + "\"]=\"" + string.Join(";", p.Value.Where(x => rows[p.Key].ContainsKey(long.Parse(x.Key, Inv))).Select(x => {
       var v = Arr(x.Value).Skip(Math.Max(0, Arr(x.Value).Length - 30)).ToArray(); return x.Key + ":" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[1])))) + "/" + string.Join(",", v.Select(y => y == null ? "0" : S(Num(Arr(y)[3])))); })) + "\"").ToList();
     // Lieber die alten Preise behalten als eine halbe Datei schreiben
@@ -157,7 +164,7 @@ public static class Prices {
   }
 }
 
-public class Row { public double Low, Low3, Min, Mkt, Target, Sold, Qty, Cls, Quality, Lo, Hi; public int Dir; }
+public class Row { public double Avg, Bar, Low, Low3, Min, Mkt, Target, Sold, Qty, Cls, Quality, Lo, Hi; public int Dir; }
 
 // Prognose: Merkmale aus dem Preisverlauf, dann Entscheidungsbäume aus model.txt (angelernt mit modell/train.py)
 public static class Forecast {

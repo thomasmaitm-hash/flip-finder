@@ -43,8 +43,8 @@ FF.DIR = {
 -- ---------- Preise laden ----------
 local function readHouse(key)
   local h = {}
-  for id, minp, mkt, target, sold, dir, lo, hi, qty, low, low3 in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+):?(%d*):?(%d*):?(%d*)") do
-    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi), qty = tonumber(qty), low3 = low3 ~= "0" and tonumber(low3) or nil, usual = low ~= "" and low ~= "0" and math.floor(tonumber(low) * 1.1) or nil }
+  for id, minp, mkt, target, sold, dir, lo, hi, qty, low, low3, bar in (D.houses[key] or ""):gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):(%d):(%d+):(%d+):?(%d*):?(%d*):?(%d*):?(%d*)") do
+    h[tonumber(id)] = { minp = tonumber(minp), mkt = tonumber(mkt), target = tonumber(target), sold = tonumber(sold), dir = tonumber(dir), lo = tonumber(lo), hi = tonumber(hi), qty = tonumber(qty), bar = bar ~= "0" and tonumber(bar) or nil, low3 = low3 ~= "0" and tonumber(low3) or nil, usual = low ~= "" and low ~= "0" and math.floor(tonumber(low) * 1.1) or nil }
   end
   -- der eigene Scan aus dem Spiel ist frischer als die mitgelieferten Preise
   local s = FF.db and FF.db.scans[key]
@@ -154,17 +154,10 @@ end
 -- 35 Tage im Auktionshaus PvE EU Allianz: Verlust bei etwa 4 von 100 Käufen. Fällt dagegen der ganze Markt, fiel er meist
 -- weiter, und solche Käufe brachten Verlust. Darum zählen sie nicht.
 FF.CHEAP, FF.AIM = 0.8, 0.9 -- kaufen unter 80 %, verkaufen für 90 % des üblichen billigsten Angebots
-local function mid(t) table.sort(t); return #t > 0 and (t[math.ceil(#t / 2)] + t[math.floor(#t / 2) + 1 > #t and #t or math.floor(#t / 2) + 1]) / 2 end
--- üblicher Preis und ob der Markt ruhig ist; nil = zu wenig Daten
+-- üblicher Preis vom Updater; fehlt er, war der Markt zuletzt unruhig oder es gibt zu wenig Daten
 function FF.Usual(id, x)
-  if x.rare or not x.usual or (x.sold or 0) < 1 then return nil end
-  if x.calm == nil then
-    local v, ten, three = FF.History(id), {}, {}
-    for i = math.max(1, #v - 10), #v - 1 do if v[i] > 0 then ten[#ten + 1] = v[i]; if i >= #v - 3 then three[#three + 1] = v[i] end end end
-    local n, m = #ten, mid(ten)
-    x.calm = n >= 8 and #three > 0 and (x.base or x.mkt) > m * 0.85 and mid(three) > m * 0.9 and x.dir ~= 1
-  end
-  return math.min(math.floor(x.usual / 1.1), x.target, x.mkt), x.calm
+  if x.rare or not x.bar or x.sold < 1 or x.dir == 1 then return nil end
+  return x.bar, true
 end
 -- Gold für eine Ware: höchstens ein Fünftel von dem, was man hat
 function FF.Share(money) return math.floor(money / 5) end
@@ -276,7 +269,7 @@ function FF.CostFor(offers, n)
 end
 -- sinnvolle Menge: alles unter dem Höchstpreis, aber höchstens ein Zehntel der Tagesverkäufe
 function FF.FlipCount(offers, max, sold, gold)
-  local cap, n = math.max(1, math.floor(sold / 10)), 0
+  local cap, n = math.max(1, math.floor(sold / 25)), 0
   for _, o in ipairs(offers) do
     if o[1] > max then break end
     local take = math.min(o[2], cap - n, math.floor(gold / o[1]))
@@ -771,7 +764,8 @@ function FF.Paid(id)
   if s and s[1] > 0 then return s[2] / s[1] end
   return FF.db.paid[id]
 end
-function FF.Bought(id, n, total, byMail, plan)
+-- plan = angepeilter Verkaufspreis, shop = Ware, die zum Händler soll und deshalb nicht auf den Verkauf im AH wartet
+function FF.Bought(id, n, total, byMail, plan, shop)
   if byMail then
     -- im Addon gekaufte Ware ist schon verbucht, ihre Post nicht noch einmal zählen
     local known = math.min(n, FF.db.pend[id] or 0)
@@ -781,9 +775,9 @@ function FF.Bought(id, n, total, byMail, plan)
     total, n = total * (n - known) / n, n - known
   else FF.db.pend[id] = (FF.db.pend[id] or 0) + n end
   total = math.floor(total + 0.5)
-  addStock(id, n, total)
+  if not shop then addStock(id, n, total) end
   FF.db.paid[id] = math.floor(total / n + 0.5)
-  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total, plan = plan, left = n })
+  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total, plan = plan, shop = shop, left = not shop and n or nil })
 end
 function FF.Sold(id, name, n, gross, fee)
   local e = { t = GetServerTime(), k = "S", id = id, name = name, n = n, sum = gross - fee, fee = fee, cost = 0, own = n }
