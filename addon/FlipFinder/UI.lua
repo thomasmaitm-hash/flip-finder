@@ -485,7 +485,14 @@ function FACE.fest(d, n)
 end
 function FACE.vendor(d, n)
   local b = first(d) or d.x.minp
-  return buyFace(d, { sub = "Einkauf " .. G(b) .. " · Händler zahlt " .. G(d.price), risk = 0, gain = G(d.price - b), net = d.price, sell = d.price, gl = "Gewinn pro Stück", bad = d.price < b }, n, d.price - 1)
+  local c = { sub = "Einkauf " .. G(b) .. " · Händler zahlt " .. G(d.price), risk = 0, gain = G(d.price - b), net = d.price, sell = d.price, gl = "Gewinn pro Stück", bad = d.price < b }
+  -- eingetragen ist alles, was unter dem Händlerpreis liegt; deshalb stehen hier die Summen
+  local L = slot(d).L
+  if L and not d.no then
+    local sum, got = FF.CostFor(L.offers, n)
+    if got >= n then c.sub, c.gain, c.gl = "Kostet " .. R(sum) .. " · Händler zahlt " .. R(d.price * n), G(d.price * n - sum), "Gewinn zusammen" end
+  elseif atAH and d.ask then c.sub = c.sub .. " · Menge wird geprüft" end
+  return buyFace(d, c, n, d.price - 1)
 end
 function FACE.shop(d, n)
   local b = first(d) or d.x.minp
@@ -919,7 +926,7 @@ function POOL.card()
     local L = e.first and o.net and not o.warn and slot(d).L
     if L then
       local sum, got = FF.CostFor(L.offers, n)
-      if got >= n then o.sub, o.gain, o.gl = "Kostet " .. G(sum) .. " · Verkauf je " .. G(o.sell), G(o.net * n - sum), "Gewinn zusammen" end
+      if got >= n and d.kind ~= "vendor" then o.sub, o.gain, o.gl = "Kostet " .. G(sum) .. " · Verkauf je " .. G(o.sell), G(o.net * n - sum), "Gewinn zusammen" end
     end
     c.ic.icon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400)
     local col = d.id and quality(d.link and not d.no and d.link or d.id) or K.C.text
@@ -1160,7 +1167,10 @@ local function deals()
     if gone(d.key) or x.minp <= 0 or price - x.minp < 20 or x.minp > money then return end
     d.kind, d.price = "vendor", price
     d.tip = function(L) local n, gold = 0, GetMoney(); for _, o in ipairs(L.offers) do local k = math.min(o[2], math.floor(gold / o[1])); if o[1] >= price or k < 1 then break end n, gold = n + k, gold - k * o[1] end return n end
-    put(d, price - x.minp, 1, 0)
+    -- Rangfolge nach dem wirklichen Gewinn der ganzen Menge, nicht nach dem billigsten Stück
+    local L, each = fresh(d), price - x.minp
+    if L then local n = amount(d); local sum, got = FF.CostFor(L.offers, n); if got > 0 then each = price - sum / got end end
+    put(d, each, 1, 0)
   end
   for _, v in ipairs(FF.VendorStock()) do
     local price = not v.no and db.vendor[v.id]
@@ -1274,9 +1284,11 @@ function BUILD.buy()
   for pass = 1, 2 do -- geprüfte zuerst
     for i, e in ipairs(all) do if i ~= at and e.sure == (pass == 1) and shown < 40 then shown = shown + 1; add("card", { d = e.d }) end end
   end
-  for _, e in ipairs(all) do
-    local s2 = slot(e.d)
-    if atAH and e.d.ask and not fresh(e.d) and not (s2.tried and now - s2.tried < 120) and #queue < 40 then queue[#queue + 1] = e.d end
+  for pass = 1, 2 do -- Händlerware zuerst: der Gewinn ist sicher, und die Menge steht erst nach der Prüfung fest
+    for _, e in ipairs(all) do
+      local s2 = slot(e.d)
+      if (e.d.kind == "vendor") == (pass == 1) and atAH and e.d.ask and not fresh(e.d) and not (s2.tried and now - s2.tried < 120) and #queue < 40 then queue[#queue + 1] = e.d end
+    end
   end
   FF.queue = queue
   if #queue > 0 then FF.Probe() end
