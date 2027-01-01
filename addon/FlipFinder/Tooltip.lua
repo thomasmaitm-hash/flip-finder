@@ -278,11 +278,16 @@ local function addInfo(tt, id, link)
   if x.safe and x.safe < x.target then careful = {}; for k, e in pairs(x) do careful[k] = e end; careful.target = x.safe end
   local fl = FF.Flip(id, 1, nil, x ~= FF.items[id] and careful or nil)
   local now, usual = FF.Now(careful)
-  row("Jetzt verkaufen für", M(now), GOLD)
+  row("Im AH verkaufen für", M(now), GOLD)
+  local shop = select(11, C_Item.GetItemInfo(link or id)) or db.vendor[id]
+  if shop then
+    row("Händler zahlt", shop > 0 and M(shop) or "nichts")
+    row("Besser verkaufen", shop > FF.Net(now) - FF.Lost(id, x, (FF.Risk(id, x))) and "beim Händler" or "im Auktionshaus", GOLD)
+  end
   if usual then row("Sonst üblich", M(usual), PEACH) end
   local dep = FF.DepositOne(id); if dep then row("Anzahlung", M(math.ceil(dep))) end
   if fl and (fl.deal or x.rare) and fl.profit > 0 and fl.buy <= fl.max then
-    row("Lohnt sich bis", M(fl.max)); row("Dann verkaufen für", M(fl.target)); row("Gewinn pro Stück", M(fl.profit), GOLD)
+    row("Kaufen lohnt bis", M(fl.max)); row("Dann im AH verkaufen für", M(fl.target)); row("Gewinn pro Stück", M(fl.profit), GOLD)
     row("Risiko", FF.RISK[fl.risk][1], RC[fl.risk])
   end
   row((known or x.mixed) and "Verkäufe pro Tag (alle Varianten)" or "Verkäufe pro Tag", x.sold > 0 and tostring(x.sold) or "weniger als 1")

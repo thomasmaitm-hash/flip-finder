@@ -207,8 +207,8 @@ function FF.ReadOffers(isCommodity, id, key, add)
       if r and r.buyoutAmount and add then add(r.buyoutAmount, r.quantity, own and r.quantity or 0) end
       if r and r.buyoutAmount and not own then t[#t + 1] = { r.buyoutAmount, r.quantity, r.auctionID } end
     end
-    table.sort(t, function(a, b) return a[1] < b[1] end)
   end
+  table.sort(t, function(a, b) return a[1] < b[1] end)
   return t
 end
 local soon
@@ -216,21 +216,30 @@ local soon
 local function later() if soon then return end soon = true; C_Timer.After(0.2, function() soon = nil; if stage then draw() else refresh() end end) end
 -- Das Spiel schickt zuerst nur einen Teil der Angebote. Solange der letzte Preis noch unter dem Händlerpreis liegt oder für die
 -- gewünschte Menge zu wenig da ist, wird der Rest nachgeladen; bis dahin warten die anderen Prüfungen
-local function loadMore(d, isCommodity, key, t)
+local function loadMore(d, isCommodity, key, t, again)
   local m, got = FF.more, 0
   for _, o in ipairs(t) do got = got + o[2] end
   local last = t[#t]
-  local need = last and (d.kind == "vendor" and last[1] < d.price or d.kind ~= "vendor" and got < (slot(d).want or d.list and d.n or 0))
+  local need = last and (d.kind == "vendor" and last[1] <= d.price - FF.MIN or d.kind ~= "vendor" and got < (slot(d).want or d.list and d.n or 0))
   local full
   if isCommodity then full = AH.HasFullCommoditySearchResults(d.id) else full = AH.HasFullItemSearchResults(key) end
   if not need or full then if m and m.key == d.key then FF.more = nil end return end
-  if m and m.key ~= d.key and GetTime() - m.at < 4 then return end
+  if m and m.key ~= d.key and GetTime() - m.at < 4 then
+    -- gerade lädt eine andere Ware nach: später noch einmal, sonst bliebe die Menge dieser Karte zu klein
+    local L = slot(d).L
+    if (again or 0) < 40 then C_Timer.After(1, function() if atAH and slot(d).L == L then loadMore(d, isCommodity, key, t, (again or 0) + 1) end end) end
+    return
+  end
   local pages = m and m.key == d.key and m.pages + 1 or 1
   if pages > 30 then FF.more = nil return end
   m = { key = d.key, at = GetTime(), pages = pages }; FF.more = m; asked[d.key] = d
   local function go(try)
-    if not atAH or FF.more ~= m or stage then return end
-    if not AH.IsThrottledMessageSystemReady() then if try < 15 then C_Timer.After(0.2, function() go(try + 1) end) end return end
+    if not atAH or FF.more ~= m then return end
+    if stage or not AH.IsThrottledMessageSystemReady() then
+      m.at = GetTime()
+      if try < 150 then C_Timer.After(0.2, function() go(try + 1) end) else FF.more = nil end
+      return
+    end
     m.at = GetTime()
     if isCommodity then AH.RequestMoreCommoditySearchResults(d.id) else AH.RequestMoreItemSearchResults(key) end
   end
@@ -303,7 +312,7 @@ local function query(d, try)
   send(function() AH.SendSearchQuery(key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false) end)
 end
 local function fresh(d) local L = slot(d).L; return L and GetTime() - L.at < 180 and L or nil end
-function FF.Busy() return scan ~= nil or stage ~= nil or pending ~= nil end
+function FF.Busy() return scan ~= nil and not FF.pause or stage ~= nil or pending ~= nil end
 -- Angebote der Karten im Hintergrund prüfen, damit echte Preise dastehen und ein Klick reicht
 FF.depth, FF.queue = {}, {}
 function FF.Probe()
@@ -403,7 +412,9 @@ local function bought()
   local d, n, want = s.d, s.n, s.want or 0
   FF.Bought(d.id, n, s.total, nil, d.kind == "flip" and d.fl and d.fl.target or d.kind == "fest" and d.c.target or nil, d.kind == "vendor" and d.price or nil); stage = nil
   local rest = s.batch and want > n and want - n or 0
-  say(n .. "x " .. nameOf(d) .. " für " .. M(s.total) .. " gekauft. Die Ware kommt per Post." .. (rest > 0 and " Es fehlen noch " .. rest .. ", klicke dafür noch einmal." or ""))
+  local plan = d.kind == "flip" and d.fl and d.fl.target or d.kind == "fest" and d.c.target
+  local where = d.kind == "vendor" and " Verkaufe sie beim Händler, er zahlt " .. M(d.price) .. " pro Stück." or plan and " Verkaufe sie im Auktionshaus für etwa " .. M(plan) .. " pro Stück, nicht beim Händler." or ""
+  say(n .. "x " .. nameOf(d) .. " für " .. M(s.total) .. " gekauft. Die Ware kommt per Post." .. where .. (rest > 0 and " Es fehlen noch " .. rest .. ", klicke dafür noch einmal." or ""))
   -- Ausrüstung: gekaufte Teile streichen, dann geht der nächste Klick sofort. Steckten mehrere gleiche in einer Zeile, neu laden
   local L, keep = slot(d).L, nil
   if rest > 0 and s.got and L then
@@ -506,9 +517,14 @@ local function buyFace(d, c, n, top)
     elseif top then
       local good = 0
       for _, o in ipairs(L.offers) do if o[1] > top then break end good = good + o[2] end
-      if good == 0 then c.sub, c.warn, c.style = "Zu teuer geworden, es lohnt sich nicht mehr", "amber", "plain"
+      if d.kind == "vendor" and n > good then c.sub, c.warn, c.style, c.off = good == 0 and "Lohnt nicht mehr, der Händler zahlt nur " .. G(d.price) or "Nur " .. good .. " bringen je mindestens " .. G(FF.MIN), "amber", "plain", true
+      elseif good == 0 then c.sub, c.warn, c.style = "Zu teuer geworden, es lohnt sich nicht mehr", "amber", "plain"
       elseif n > good then c.sub, c.warn = "Nur die ersten " .. good .. " Stück lohnen sich", "amber" end
     end
+  elseif d.tip then
+    -- die Menge ist noch nicht bekannt: erst prüfen, dann steht sie von selbst im Feld
+    c.btn, c.style = "Prüfen", "plain"
+    if slot(d).late then c.sub, c.warn = "Keine Antwort vom Auktionshaus, klicke noch einmal", "amber" end
   elseif slot(d).late then c.sub, c.warn = "Keine Antwort vom Auktionshaus, klicke noch einmal", "amber" end
   return c
 end
@@ -518,26 +534,26 @@ function FACE.flip(d, n)
   d.fl = fl
   if not fl then return buyFace(d, { sub = "Keine Verkaufsdaten" }, n) end
   local sure = d.x.nextAt and not d.no
-  return buyFace(d, { sub = "Einkauf " .. G(fl.buy) .. " · Verkauf " .. G(fl.target) .. (sure and "" or " · geschätzt"), risk = fl.risk, gain = G(fl.profit), net = fl.profit + fl.buy, sell = fl.target, gl = "Gewinn pro Stück", bad = fl.profit < 0 }, n, fl.max)
+  return buyFace(d, { sub = "Einkauf " .. G(fl.buy) .. " · im AH " .. G(fl.target) .. (sure and "" or " · geschätzt"), risk = fl.risk, gain = G(fl.profit), net = fl.profit + fl.buy, sell = fl.target, gl = "Gewinn pro Stück", bad = fl.profit < 0 }, n, fl.max)
 end
 function FACE.fest(d, n)
   local c, b = d.c, first(d) or d.x.minp
-  return buyFace(d, { sub = "Einkauf " .. G(b) .. " · Verkauf " .. G(c.target) .. " " .. c.sell, risk = c.risk, gain = G(FF.Net(c.target) - c.lost - b), net = FF.Net(c.target) - c.lost, sell = c.target, gl = "Gewinn pro Stück" }, n, c.max)
+  return buyFace(d, { sub = "Einkauf " .. G(b) .. " · im AH " .. G(c.target) .. " " .. c.sell, risk = c.risk, gain = G(FF.Net(c.target) - c.lost - b), net = FF.Net(c.target) - c.lost, sell = c.target, gl = "Gewinn pro Stück" }, n, c.max)
 end
 function FACE.vendor(d, n)
   local b = first(d) or d.x.minp
-  local c = { sub = "Einkauf " .. G(b) .. " · Händler zahlt " .. G(d.price), risk = 0, gain = G(d.price - b), net = d.price, sell = d.price, gl = "Gewinn pro Stück", bad = d.price < b }
-  -- eingetragen ist alles, was unter dem Händlerpreis liegt; deshalb stehen hier die Summen
+  local c = { sub = "Einkauf " .. G(b) .. " · Händler zahlt " .. G(d.price), word = "Händler", wc = "accent", wl = "sicherer Gewinn", risk = 0, gain = G(d.price - b), net = d.price, sell = d.price, gl = "Gewinn pro Stück", bad = d.price < b }
+  -- eingetragen ist jedes Stück, das mindestens FF.MIN Gewinn bringt; deshalb stehen hier die Summen
   local L = slot(d).L
   if L and not d.no then
     local sum, got = FF.CostFor(L.offers, n)
     if got >= n then c.sub, c.gain, c.gl = "Kostet " .. R(sum) .. " · Händler zahlt " .. R(d.price * n), G(d.price * n - sum), "Gewinn zusammen" end
   elseif atAH and d.ask then c.sub = c.sub .. " · Menge wird geprüft" end
-  return buyFace(d, c, n, d.price - 1)
+  return buyFace(d, c, n, d.price - FF.MIN)
 end
 function FACE.shop(d, n)
   local b = first(d) or d.x.minp
-  return buyFace(d, { sub = "Hier " .. G(b) .. " · beim Händler " .. G(d.price), gain = G(d.price - b), gl = "Du sparst pro Stück", bad = d.price < b }, n, d.price - 1)
+  return buyFace(d, { sub = "Hier " .. G(b) .. " · beim Händler " .. G(d.price), gain = G(d.price - b), gl = "Ersparnis pro Stück", bad = d.price < b }, n, d.price - 1)
 end
 function FACE.list(d, n)
   local L, x, b = slot(d).L, FF.items[d.id], first(d)
@@ -571,6 +587,13 @@ function FACE.make(d, n)
   end
   return c
 end
+-- Was der Händler für ein Stück aus der Tasche zahlt, wenn das mehr ist, als im Auktionshaus übrig bleibt
+local function toShop(d)
+  local price, x = priceOf(d), d.x
+  local shop = db.vendor[d.id] or select(11, C_Item.GetItemInfo(d.id)) or 0
+  if not price or shop <= 0 then return nil end
+  return shop > FF.Net(price) - FF.Lost(d.id, x or { sold = 0 }, (FF.Risk(d.id, x))) and shop or nil
+end
 function FACE.bag(d, n)
   local price, guess = priceOf(d)
   local w, x = wait(d), d.x
@@ -578,11 +601,10 @@ function FACE.bag(d, n)
   local c = { btn = w or "Einstellen", style = "gold", off = not atAH or w and w ~= "Bestätigen", go = function() post(d) end }
   if not price then c.sub, c.warn, c.btn, c.style = "Kein Preis bekannt", "amber", w or "Preis", "plain"; c.off = w ~= nil return c end
   local net = FF.Net(price)
-  local lost = FF.Lost(d.id, x or { sold = 0 }, risk)
   c.sub = G(price) .. " pro Stück" .. (n > 1 and FF.Bundle(d) and " · als Bündel" or "") .. (guess and " · geschätzt" or "")
   c.risk, c.gain, c.gl = risk, G(net * n), "Du bekommst"
-  local shop = db.vendor[d.id] or select(11, C_Item.GetItemInfo(d.id)) or 0
-  if shop > 0 and shop > net - lost then c.sub, c.warn, c.style, d.shop = "Besser zum Händler, er zahlt " .. G(shop), "amber", "plain", shop end
+  d.shop = toShop(d)
+  if d.shop then c.sub, c.style, c.word, c.wc, c.wl, c.gain, c.gl = "Händler zahlt " .. G(d.shop) .. " · im AH bleiben " .. G(net), "plain", "Händler", "accent", "zahlt mehr", G(d.shop * n), "Händler zahlt" end
   if w == "Bestätigen" then c.sub, c.warn = "Das Spiel fragt nach: wirklich so einstellen?", "amber" end
   return c
 end
@@ -625,6 +647,7 @@ function MORE.flip(d, n)
   local t = { { "Einkauf zusammen", G(sum or fl.buy * n) }, { "Höchstens pro Stück", G(fl.max) }, { "AH-Gebühr", G((fl.target - FF.Net(fl.target)) * n) } }
   t[#t + 1] = (depositLine(fl.dep, fl.lost, n))
   t[#t + 1] = { "Verkäufe am Tag", d.green and "alle Varianten: " .. x.sold or count(x.sold) }
+  if (db.vendor[d.id] or 0) > 0 then t[#t + 1] = { "Händler zahlt nur", G(db.vendor[d.id]), "red" } end
   t[#t + 1] = { "Gewinn zusammen", G(sum and (fl.profit + fl.buy) * n - sum or fl.profit * n), fl.profit > 0 and "accent" or "red" }
   local a, b = FF.Note(d.id)
   local text = a and a .. ": " .. b or fl.note and "Risiko " .. FF.RISK[fl.risk][1] .. ": " .. fl.note .. (not x.rare and x.sold >= 1 and not fl.why and " " .. FF.RISK[fl.risk][3] or "") or nil
@@ -641,10 +664,10 @@ function MORE.vendor(d, n)
   local L, b = slot(d).L, first(d) or d.x.minp
   local sum, got = b * n, 0
   if L then sum, got = FF.CostFor(L.offers, n) end
-  return { offers = true, max = d.price - 1, t3 = { { "Einkauf zusammen", G(sum) }, { "Händler zahlt", G(d.price * n) }, { "AH-Gebühr", "keine" }, { "Gewinn zusammen", G(d.price * n - sum), "accent" } }, note = d.no and "Suche diese Ausrüstung und kaufe nur, was weniger als " .. G(d.price) .. " kostet." or "Sicherer Gewinn: Jeder Händler nimmt es zu diesem Preis, sooft du willst." }
+  return { offers = true, max = d.price - FF.MIN, t3 = { { "Einkauf zusammen", G(sum) }, { "Händler zahlt", G(d.price * n) }, { "AH-Gebühr", "keine" }, { "Gewinn zusammen", G(d.price * n - sum), "accent" } }, note = d.no and "Suche diese Ausrüstung und kaufe nur, was höchstens " .. G(d.price - FF.MIN) .. " kostet." or "Sicherer Gewinn: Jeder Händler nimmt es zu diesem Preis, sooft du willst." }
 end
 function MORE.shop(d, n)
-  return { offers = true, max = d.price - 1, t3 = { { "Beim Händler", G(d.price * n) } }, note = "Zum Selbstverbrauchen: Der Händler verkauft es teurer, als es hier kostet.", a = { "Auf die Liste", function() note(d) end } }
+  return { offers = true, max = d.price - 1, t3 = { { "Beim Händler kostet es", G(d.price * n) }, (db.vendor[d.id] or 0) > 0 and { "Händler zahlt nur", G(db.vendor[d.id] * n), "red" } or nil }, note = "Nur zum Selbstverbrauchen, nicht zum Weiterverkaufen: Der Händler verkauft es teurer, kauft es dir aber billiger ab.", a = { "Auf die Liste", function() note(d) end } }
 end
 local function plain(d, n)
   local x, L = d.x or FF.items[d.id], slot(d).L
@@ -967,7 +990,7 @@ function POOL.card()
     local L = e.first and o.net and not o.warn and slot(d).L
     if L then
       local sum, got = FF.CostFor(L.offers, n)
-      if got >= n and d.kind ~= "vendor" then o.sub, o.gain, o.gl = "Kostet " .. G(sum) .. " · Verkauf je " .. G(o.sell), G(o.net * n - sum), "Gewinn zusammen" end
+      if got >= n and d.kind ~= "vendor" then o.sub, o.gain, o.gl = "Kostet " .. G(sum) .. " · im AH je " .. G(o.sell), G(o.net * n - sum), "Gewinn zusammen" end
     end
     c.ic.icon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400)
     local col = d.id and quality(d.link and not d.no and d.link or d.id) or K.C.text
@@ -976,7 +999,7 @@ function POOL.card()
     c.have:SetShown(stock); if stock then c.have.t:SetText(count(d.n)); c.have:SetWidth(math.ceil(c.have.t:GetStringWidth()) + 10) end
     c.name:SetText(nameOf(d)); c.name:Color(col); c.sub:SetText(o.sub or ""); c.sub:Color(o.warn or "muted")
     local word, wc = o.word, o.wc
-    if o.risk then word, wc = RN[o.risk], RC[o.risk] end
+    if o.risk and not word then word, wc = RN[o.risk], RC[o.risk] end
     c.name:SetWidth(word and 262 or 300); c.sub:SetWidth(word and 266 or 320)
     c.risk:SetText(word or ""); c.risk:Color(wc or "muted"); c.rl:SetText(word and (o.wl or o.risk and "Risiko" or "Nächste 3 Tage") or "")
     c.gain:SetText(o.gain or ""); c.gain:Color(o.bad and "red" or "text"); c.gl:SetText(o.gl or "")
@@ -1185,7 +1208,9 @@ local function deals()
     local key = "f" .. id
     if x.usual and x.minp <= money and not gone(key) then
       local fl = FF.Flip(id, 1)
-      if fl and fl.deal and fl.profit >= 300 and fl.buy <= fl.max and hit(id) then
+      -- zahlt der Händler mindestens so viel, wie im Auktionshaus übrig bleibt, steht die Ware nur dort
+      local shop = db.vendor[id] or 0
+      if fl and fl.deal and fl.profit >= 300 and fl.buy <= fl.max and not (shop - x.minp >= FF.MIN and shop >= fl.profit + fl.buy) and hit(id) then
         local most, have = room(id, fl.buy)
         if most > 0 and (have == 0 or x.sold >= 50 and have < x.sold / 25) then
           local d = { key = key, kind = "flip", id = id, x = x }
@@ -1205,9 +1230,9 @@ local function deals()
   -- der Händler zahlt mehr: kein Risiko, deshalb so viel wie da ist
   local function shopDeal(d, price)
     local x = d.x
-    if gone(d.key) or x.minp <= 0 or price - x.minp < 20 or x.minp > money then return end
+    if gone(d.key) or x.minp <= 0 or price - x.minp < FF.MIN or x.minp > money then return end
     d.kind, d.price = "vendor", price
-    d.tip = function(L) local n, gold = 0, GetMoney(); for _, o in ipairs(L.offers) do local k = math.min(o[2], math.floor(gold / o[1])); if o[1] >= price or k < 1 then break end n, gold = n + k, gold - k * o[1] end return n end
+    d.tip = function(L) local n, gold = 0, GetMoney(); for _, o in ipairs(L.offers) do local k = math.min(o[2], math.floor(gold / o[1])); if o[1] > price - FF.MIN or k < 1 then break end n, gold = n + k, gold - k * o[1] end return n end
     -- Rangfolge nach dem wirklichen Gewinn der ganzen Menge, nicht nach dem billigsten Stück
     local L, each = fresh(d), price - x.minp
     if L and d.tip(L) < 1 then return end
@@ -1221,7 +1246,7 @@ local function deals()
   if atAH and not atNeutral and FF.scanned then
     for k, r in pairs(FF.scanned) do
       local price = db.vendor[r.key.itemID]
-      if price and price - r.minp >= 20 then
+      if price and price - r.minp >= FF.MIN then
         local info = AH.GetItemKeyInfo(r.key)
         if hit(r.key.itemID, info and info.itemName) then shopDeal({ key = "vg" .. k, id = r.key.itemID, itemKey = r.key, name = info and info.itemName, icon = info and info.iconFileID, green = true, x = { minp = r.minp, mkt = r.minp, target = r.minp, sold = 0, dir = 0, lo = 0, hi = 0, qty = r.qty, rare = true } }, price) end
       end
@@ -1317,14 +1342,24 @@ function BUILD.buy()
   FF.next = nxt and nxt.d or nil
   local key = FF.KeyName()
   if nxt then
-    add("head", { text = "Nächster Kauf", sub = key and key .. " kauft, Tab überspringt" or "geprüft und günstig", color = "accent" })
+local to = nxt.d.kind == "vendor" and "für den Händler" or "fürs Auktionshaus"
+    add("head", { text = "Nächster Kauf: " .. to, sub = key and key .. " kauft, Tab überspringt" or "geprüft und günstig", color = "accent" })
     add("card", { d = nxt.d, first = true })
     if FF.rang ~= nxt.d.key then FF.rang = nxt.d.key; if db.sound and PlaySound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120, "Master") end end
   end
-  local s, shown = SORTS[db.fsort] or SORTS[1], 0
-  add("head", { text = nxt and "Lohnt sich auch" or "Lohnt sich jetzt", n = #all - (nxt and 1 or 0), link = #all > 1 and { "Sortiert: " .. s[1], function() db.fsort = (db.fsort or 1) % #SORTS + 1; refresh() end } or nil })
-  for pass = 1, 2 do -- geprüfte zuerst
-    for i, e in ipairs(all) do if i ~= at and e.sure == (pass == 1) and shown < 40 then shown = shown + 1; add("card", { d = e.d }) end end
+  -- getrennt danach, wo die Ware teurer verkauft wird
+  local s = SORTS[db.fsort] or SORTS[1]
+  local link = #all > 1 and { "Sortiert: " .. s[1], function() db.fsort = (db.fsort or 1) % #SORTS + 1; refresh() end } or nil
+  for _, part in ipairs({ { true, "An den Händler verkaufen", "Jeder Händler zahlt dir dafür mehr, als es hier kostet. Der Gewinn ist sicher." }, { false, "Im Auktionshaus verkaufen", "Gewinn gibt es nur im Auktionshaus. Nicht zum Händler bringen, er zahlt dafür weniger." } }) do
+    local n, shown = 0, 0
+    for i, e in ipairs(all) do if i ~= at and (e.d.kind == "vendor") == part[1] then n = n + 1 end end
+    if n > 0 then
+      add("head", { text = part[2], n = n, color = part[1] and "accent" or "gold", link = link }); link = nil
+      add("text", { text = part[3] })
+      for pass = 1, 2 do -- geprüfte zuerst
+        for i, e in ipairs(all) do if i ~= at and (e.d.kind == "vendor") == part[1] and e.sure == (pass == 1) and shown < 40 then shown = shown + 1; add("card", { d = e.d }) end end
+      end
+    end
   end
   for pass = 1, 2 do -- Händlerware zuerst: der Gewinn ist sicher, und die Menge steht erst nach der Prüfung fest
     for _, e in ipairs(all) do
@@ -1346,7 +1381,7 @@ function BUILD.buy()
   end
   table.sort(shop, function(a, b) if a.g == b.g then return a.id < b.id end return a.g > b.g end)
   if #shop > 0 then
-    add("head", { text = "Billiger als beim Händler", sub = "für dich selbst", id = "shop" })
+    add("head", { text = "Nur für dich selbst", sub = "billiger als beim Händler, nicht weiterverkaufen", id = "shop" })
     for i, d in ipairs(shop) do if i <= 5 then add("card", { d = d }) end end
   end
   if not FF.vendorWait then FF.VendorLoad(function(ready) if ready and page == "buy" and not stage then refresh() end end) end
@@ -1425,8 +1460,14 @@ function BUILD.sell()
     for _, d in ipairs(bags) do local s = slot(d); if not fresh(d) and not (s.tried and GetTime() - s.tried < 120) and #FF.queue < 40 then FF.queue[#FF.queue + 1] = d end end
     if #FF.queue > 0 then FF.Probe() end
   end
-  add("head", { text = "In deinen Taschen", n = #bags })
-  for _, d in ipairs(bags) do add("card", { d = d }) end
+  local shop, house = {}, {}
+  for _, d in ipairs(bags) do local t = toShop(d) and shop or house; t[#t + 1] = d end
+  if #shop > 0 then
+    add("head", { text = "Beim Händler verkaufen", n = #shop, color = "accent" }); add("text", { text = "Hier zahlt der Händler mehr, als dir im Auktionshaus übrig bleibt." })
+    for _, d in ipairs(shop) do add("card", { d = d }) end
+  end
+  if #house > 0 then add("head", { text = "Im Auktionshaus verkaufen", n = #house, color = "gold" }) end
+  for _, d in ipairs(house) do add("card", { d = d }) end
   if #bags == 0 then add("text", { text = "Nichts Verkäufliches in den Taschen." }) end
   local mine = {}
   for _, o in ipairs(owned) do
@@ -1470,7 +1511,7 @@ function FACE.log(d)
     local left = e.left or 0
     if e.shop then return { sub = when .. " · je " .. G(e.sum / e.n) .. " · Händler zahlt " .. G(e.shop), word = "Gekauft", wc = "gold", wl = "für den Händler", gain = G(e.sum), gl = "Ausgegeben", fixed = e.n } end
     local state = e.left == nil and "" or left <= 0 and " · verkauft" or left < e.n and " · noch " .. left .. " da" or " · noch alle da"
-    return { sub = when .. " · je " .. G(e.sum / e.n) .. (e.plan and " · geplant " .. G(e.plan) or ""), word = "Gekauft", wc = "gold", wl = (state:gsub("^ · ", "")), gain = G(e.sum), gl = "Ausgegeben", fixed = e.n }
+    return { sub = when .. " · je " .. G(e.sum / e.n) .. (e.plan and " · im AH geplant " .. G(e.plan) or ""), word = "Gekauft", wc = "gold", wl = (state:gsub("^ · ", "")), gain = G(e.sum), gl = "Ausgegeben", fixed = e.n }
   end
   local free = e.own >= e.n
   local profit = e.sum * (e.n - e.own) / e.n - e.cost
@@ -1639,7 +1680,7 @@ end
 -- ---------- Suchen und laufend scannen ----------
 local function startScan()
   if not atAH or atNeutral or scan or FF.find then return end
-  scan = { p = {}, q = {}, n = 0, v = {} }
+  scan = { p = {}, q = {}, n = 0, v = {} }; FF.pause = nil
   send(function() ownQuery = true; AH.SendBrowseQuery({ searchString = "", sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } }, filters = {}, itemClassFilters = {} }); ownQuery = false end)
   FF.Head()
 end
@@ -1655,6 +1696,12 @@ function FF.MorePages(ready)
   if not scan or not atAH then return end
   if stage and (FF.held or 0) < 20 then FF.held = (FF.held or 0) + 1; C_Timer.After(0.5, function() FF.MorePages() end) return end
   FF.held = 0
+  -- Funde prüfen geht vor, erst danach steht die richtige Menge da. Der Scan wartet dafür höchstens 25 Sekunden je Durchgang
+  if page == "buy" and #FF.queue > 0 and f:IsShown() and (scan.rest or 0) < 50 then
+    scan.rest = (scan.rest or 0) + 1; FF.pause = true; FF.Probe()
+    C_Timer.After(0.5, function() FF.MorePages() end) return
+  end
+  FF.pause = nil
   if ready or AH.IsThrottledMessageSystemReady() then AH.RequestMoreBrowseResults() else scan.more = true end
 end
 -- 20 Sekunden nach dem letzten Durchgang kommt der nächste, solange das Fenster offen ist. Erst werden die Funde geprüft.
@@ -1901,7 +1948,7 @@ function E.AUCTION_HOUSE_CLOSED()
   atAH = false; FF.queue, FF.probe, FF.depth, asked = {}, nil, {}, {}
   FF.greens, FF.scanned, FF.find, FF.next, FF.rang, FF.loopId = nil, nil, nil, nil, nil, (FF.loopId or 0) + 1
   pending, scan, stage = nil, nil, nil
-  for _, s in pairs(slots) do s.L, s.busy, s.tried = nil, nil, nil end
+  for _, s in pairs(slots) do s.L, s.busy, s.tried, s.want = nil, nil, nil, nil end -- beim nächsten Besuch steht wieder die volle Menge da
   f:Hide()
 end
 function E.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED() if scan then scanStep(AH.GetBrowseResults()) elseif FF.find and FF.find.busy then FF.Found(AH.GetBrowseResults(), true) end end

@@ -106,6 +106,7 @@ end
 -- Von einem Schnäppchenpreis erholt sich eine Ware meist nur zur Hälfte. Gerechnet wird mit der Mitte zwischen dem Preis jetzt
 -- und dem tiefsten Preis der letzten 3 Tage. Gemessen am 01.01.2027 über 25 Tage im Auktionshaus PvE EU Allianz: Der alte Preis
 -- (übliches Tagestief) wurde in 3 Tagen nur bei 36 bis 65 % erreicht, dieser bei 78 bis 81 %.
+FF.MIN = 50 -- so viel Kupfer muss jedes einzelne gekaufte Stück mindestens bringen
 FF.MARGIN = 1.08 -- mindestens 8 % Gewinn nach Gebühr; mehr wäre beim vorsichtigen Preis selten
 -- nur ein Viertel des Wegs zurück zum früheren Preis: das Tagestief lag in 86 % der Fälle binnen 3 Tagen so hoch,
 -- beim halben Weg waren es im eigenen Haus nur 72 %
@@ -264,7 +265,7 @@ function FF.Flip(id, way, minp, own)
   elseif x.dir == 0 and x.mkt < target * 0.7 then why = "Wird selten verkauft, und der Marktwert liegt weit unter dem üblichen Preis." end
   if calm and why and profit <= minp * 3 then why = nil end
   if why then risk, note = 3, why elseif risk == 3 and not own and not x.rare then why = note end
-  local max = math.floor(income / FF.MARGIN)
+  local max = math.min(math.floor(income / FF.MARGIN), income - FF.MIN)
   if calm then max = math.min(max, math.floor(ref * FF.CHEAP)) end
   return { deal = calm and not why, ref = ref, buy = minp, max = max, target = target, profit = profit, sold = x.sold, risky = why ~= nil, why = why, risk = risk or 3, note = note, dep = dep, lost = lost }
 end
@@ -513,9 +514,10 @@ function FF.Tips(money, skip)
       if c.why == "Feiertag" and c.risk == 1 then c.risk, c.note = 2, "Der Anstieg zum Feiertag ist erst einmal gemessen." end
       c.lost, c.dep = FF.Lost(id, x, c.risk)
       c.id, c.buy, c.sold, c.gain = id, x.minp, x.sold, FF.Net(c.target) - x.minp - c.lost
+      c.max = math.min(c.max, FF.Net(c.target) - c.lost - FF.MIN)
       local have = FF.db.stock[id] and FF.db.stock[id][1] or 0
       c.n = math.floor(math.min(x.sold * 0.25, money * 0.1 / x.minp)) - have
-      if c.gain <= c.buy * 3 and c.n > 0 and c.n * c.gain >= 2000 then c.score = c.gain * c.n * math.min(1, c.gain / c.buy + 0.3); all[#all + 1] = c end
+      if c.gain >= FF.MIN and c.gain <= c.buy * 3 and c.n > 0 and c.n * c.gain >= 2000 then c.score = c.gain * c.n * math.min(1, c.gain / c.buy + 0.3); all[#all + 1] = c end
     end
   end
   table.sort(all, function(a, b) if a.score == b.score then return a.id < b.id end return a.score > b.score end)
