@@ -967,6 +967,8 @@ function FF.Init()
   for k, v in pairs({ dur = 3, days = 7, fsort = 1 }) do if db[k] == nil then db[k] = v end end
   for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "gear", "merchant", "known", "depRate" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
+  -- seit 4.1.2 laufen nur die besten 500 Waren im Kreis, einmal für alle umgestellt; der Schalter steht auf der Kaufen-Seite
+  if not db.loop then db.loop, db.hotonly, db.autoscan = true, true, true end
   if db.melt == nil then db.melt = true end -- Ausrüstung zum Entzaubern vorschlagen
   db.automail = nil -- die Post wird nur noch auf Knopfdruck geholt
   if db.key ~= "F" and db.key ~= "" then db.key = "SPACE" end; db.keep = db.keep or {}

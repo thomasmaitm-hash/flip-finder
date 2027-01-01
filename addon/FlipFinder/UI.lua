@@ -1411,6 +1411,7 @@ function BUILD.buy()
   if filter ~= "" then add("chips", { items = { { "Im ganzen Auktionshaus suchen", true, function() FF.Search() end } } }) end
   FF.Home()
   add("chips", { id = "was", items = {
+    { "500 beste im Kreis: " .. (db.hotonly and "an" or "aus"), db.hotonly, function() FF.SetLoop(not db.hotonly) end },
     { "Entzaubern: " .. (db.melt and "an" or "aus"), db.melt, function() db.melt = not db.melt; cancelQuote(); open = nil; refresh() end },
     { "Nur für mich selbst: " .. (db.own and "an" or "aus"), db.own, function() db.own = not db.own; cancelQuote(); open = nil; refresh() end },
   } })
@@ -1676,14 +1677,7 @@ function MOREPAGE.set()
     db.hotonly, FF.full, scan, FF.pause, FF.loopId = false, nil, nil, nil, (FF.loopId or 0) + 1
     refresh()
   end)
-  switch("hotonly", "Nur die 500 besten Waren im Kreis", "Prüft sie ohne lange Pause neu und lässt das übrige Auktionshaus weg.", function(v)
-    if v then
-      db.autoscan, FF.full = true, nil
-      if scan and not scan.hot then scan, FF.pause = nil, nil end
-    end
-    if atAH then FF.LoopScan(1) end
-    refresh()
-  end)
+  switch("hotonly", "Nur die 500 besten Waren im Kreis", "Prüft sie ohne lange Pause neu und lässt das übrige Auktionshaus weg.", FF.SetLoop)
   switch("sound", "Ton bei einem Fund", "Spielt einen Ton, sobald etwas Günstiges geprüft ist.")
   switch("risk", "Auch hohes Risiko zeigen", "Grüne Ausrüstung mit Zusatz wie „des Bären“. Die Kauftaste kauft sie nie.")
   local keys, dur, set = {}, {}, {}
@@ -1848,14 +1842,24 @@ local function startScan(now)
   end
   FF.Head()
 end
+-- Dauerlauf: nur die aussichtsreichsten Waren im Kreis. Aus = danach folgt das ganze Auktionshaus
+function FF.SetLoop(v)
+  db.hotonly = v
+  if v then
+    db.autoscan, FF.full = true, nil
+    if scan and not scan.hot then scan, FF.pause = nil, nil end
+  end
+  if atAH then FF.LoopScan(1) end
+  refresh()
+end
 function FF.StopScan() scan = nil; if db.autoscan and atAH then FF.LoopScan() end end
 function FF.ScanText()
   if not atAH then return "Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." end
   if atNeutral then return "" end
-  if scan and scan.hot then return "Prüft die " .. #scan.hot .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
+  if scan and scan.hot then return (db.hotonly and "Runde " .. (FF.round or 0) + 1 .. ": prüft die " or "Prüft die ") .. #scan.hot .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
   if #FF.queue > 0 then return "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") end
   if FF.full then return "Die aussichtsreichsten Waren sind geprüft. Im Hintergrund folgt der Rest: " .. FF.full.part .. " von " .. #GROUPS end
-  if db.autoscan and db.hotonly then return "Die aussichtsreichsten Waren laufen im Kreis, gleich geht es weiter." end
+  if db.autoscan and db.hotonly then return "Runde " .. (FF.round or 0) .. " fertig, gleich beginnt die nächste." end
   return db.autoscan and "Sucht laufend nach günstigen Angeboten." or "Der Kreispfeil oben sucht neue Angebote."
 end
 -- Nächste Seite oder nächste 100 Waren holen. Ein Kauf geht vor, der Scan wartet so lange.
@@ -1954,7 +1958,7 @@ local function scanStep(results)
       elseif p then x.none, x.qty, FF.low[id] = nil, s.q[id], p elseif hits * 2 >= to - from then x.none = true end
     end
     FF.Merge(FF.items, s.p, GetTime()); FF.rev = (FF.rev or 0) + 1
-    if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick = nil, GetTime() end
+    if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick, FF.round = nil, GetTime(), (FF.round or 0) + 1 end
     if stage then draw() else refresh() end
     if scan then FF.MorePages() else FF.LoopScan(fullDue() and 1 or db.hotonly and 3 or 20) end
     return
@@ -2158,7 +2162,7 @@ function E.PLAYER_REGEN_ENABLED() FF.SetKey() end
 function E.AUCTION_HOUSE_CLOSED()
   atAH = false; FF.queue, FF.probe, FF.depth, asked = {}, nil, {}, {}
   FF.greens, FF.scanned, FF.find, FF.next, FF.rang, FF.loopId = nil, nil, nil, nil, nil, (FF.loopId or 0) + 1
-  pending, scan, stage, FF.full, FF.pause, lastQuick = nil, nil, nil, nil, nil, nil
+  pending, scan, stage, FF.full, FF.pause, lastQuick, FF.round = nil, nil, nil, nil, nil, nil, nil
   for _, s in pairs(slots) do s.L, s.busy, s.tried, s.want = nil, nil, nil, nil end -- beim nächsten Besuch steht wieder die volle Menge da
   f:Hide()
 end
