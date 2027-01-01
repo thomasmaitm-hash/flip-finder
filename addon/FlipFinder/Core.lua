@@ -106,7 +106,7 @@ end
 -- Von einem Schnäppchenpreis erholt sich eine Ware meist nur zur Hälfte. Gerechnet wird mit der Mitte zwischen dem Preis jetzt
 -- und dem tiefsten Preis der letzten 3 Tage. Gemessen am 01.01.2027 über 25 Tage im Auktionshaus PvE EU Allianz: Der alte Preis
 -- (übliches Tagestief) wurde in 3 Tagen nur bei 36 bis 65 % erreicht, dieser bei 78 bis 81 %.
-FF.MIN = 50 -- so viel Kupfer muss jedes einzelne gekaufte Stück mindestens bringen
+FF.MIN = 100 -- so viel Kupfer muss jedes einzelne gekaufte Stück mindestens bringen
 FF.MARGIN = 1.08 -- mindestens 8 % Gewinn nach Gebühr; mehr wäre beim vorsichtigen Preis selten
 -- nur ein Viertel des Wegs zurück zum früheren Preis: das Tagestief lag in 86 % der Fälle binnen 3 Tagen so hoch,
 -- beim halben Weg waren es im eigenen Haus nur 72 %
@@ -418,9 +418,9 @@ end
 function FF.VendorLoad(each)
   if FF.vendorLeft or FF.vendorDone and FF.vendorDone == FF.stock then return end -- je Preisstand nur ein Durchgang
   local db, build = FF.db, GetBuildInfo and select(2, GetBuildInfo()) or ""
-  if db.vendorBuild ~= build then db.vendor, db.vendorBuild = {}, build end
+  if db.vendorBuild ~= build then db.vendor, db.gear, db.vendorBuild = {}, {}, build end
   local seen, todo = {}, {}
-  for _, v in ipairs(FF.VendorStock()) do if not db.vendor[v.id] and not seen[v.id] then seen[v.id] = true; todo[#todo + 1] = v.id end end
+  for _, v in ipairs(FF.VendorStock()) do if not seen[v.id] and (not db.vendor[v.id] or db.gear[v.id] == nil and FF.IsGear(v.id)) then seen[v.id] = true; todo[#todo + 1] = v.id end end
   if #todo == 0 then return end
   local round, again, i = 1, {}, 0
   FF.vendorLeft = #todo
@@ -430,7 +430,7 @@ function FF.VendorLoad(each)
       local id = todo[i]
       if not id then break end
       local price = select(11, C_Item.GetItemInfo(id))
-      if price then db.vendor[id] = price; FF.vendorLeft = FF.vendorLeft - 1 else again[#again + 1] = id end
+      if price then db.vendor[id] = price; FF.LearnGear(id); FF.vendorLeft = FF.vendorLeft - 1 else again[#again + 1] = id end
     end
     if i >= #todo then
       -- was das Spiel erst beim Server nachfragen musste, kommt in der nächsten Runde dran
@@ -650,20 +650,77 @@ function FF.TipList(tips)
   db.lists[at] = l; db.cur = at
 end
 
--- mittlerer Erlös nach Gebühr und das wahrscheinlichste Material; nil, wenn es nichts zu entzaubern gibt
-function FF.Disenchant(item)
+-- Güte, Stufe und Art der Ausrüstung; false = lässt sich nicht entzaubern, nil = das Spiel kennt das Item noch nicht
+local function gearOf(item)
   local _, _, quality, level, need, _, _, _, slot, _, _, class, sub = C_Item.GetItemInfo(item)
-  if quality and (not level or level < 1) then level = (need or 0) + 5 end
-  if not quality or not (class == 2 and sub ~= 20 or class == 4) then return nil end
-  if not slot or slot == "" or slot == "INVTYPE_NON_EQUIP_IGNORE" or slot == "INVTYPE_BODY" or slot == "INVTYPE_TABARD" then return nil end
-  local t = FF.Shatter(quality, level, class == 2)
-  if not t then return nil end
+  if not quality then return nil end
+  if not level or level < 1 then level = (need or 0) + 5 end
+  if quality < 2 or quality > 4 or not (class == 2 and sub ~= 20 or class == 4) then return false end
+  if not slot or slot == "" or slot == "INVTYPE_NON_EQUIP_IGNORE" or slot == "INVTYPE_BODY" or slot == "INVTYPE_TABARD" then return false end
+  return quality, level, class == 2
+end
+-- merkt sich die Werte je Spielversion wie die Händlerpreise, damit nicht jedes Mal tausende Items nachgefragt werden
+function FF.LearnGear(id)
+  local quality, level, weapon = gearOf(id)
+  if quality ~= nil then FF.db.gear[id] = quality and quality * 10000 + level * 10 + (weapon and 1 or 0) or 0 end
+end
+function FF.IsGear(id) local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id); return class == 2 or class == 4 end
+-- was ein Material nach Gebühr und verlorener Anzahlung vorsichtig gerechnet bringt; je Preisstand einmal
+local mats = {}
+local function matNet(id)
+  local stamp = FF.key .. ":" .. FF.Stand() .. ":" .. (FF.rev or 0)
+  if mats.stamp ~= stamp then mats = { stamp = stamp } end
+  if mats[id] == nil then
+    local x = FF.items[id]
+    mats[id] = x and x.sold >= 1 and math.max(0, FF.Net(FF.SellNow(x)) - FF.Lost(id, x)) or false
+  end
+  return mats[id]
+end
+-- mittlerer Erlös der Materialien; nil, wenn für ein wichtiges kein Preis bekannt ist
+local function worth(t)
   local sum = 0
   for _, m in ipairs(t) do
-    local x = FF.items[m[1]]
-    if x then sum = sum + FF.Net(math.min(x.mkt, x.target)) * (m[2] + m[3]) / 2 * m[4] elseif m[4] > .1 then return nil end
+    local net = matNet(m[1])
+    if net then sum = sum + net * (m[2] + m[3]) / 2 * m[4] elseif m[4] > .1 then return nil end
   end
-  return math.floor(sum), t[1]
+  return math.floor(sum)
+end
+-- mittlerer Erlös nach Gebühr und das wahrscheinlichste Material; nil, wenn es nichts zu entzaubern gibt
+function FF.Disenchant(item)
+  local quality, level, weapon = gearOf(item)
+  local t = quality and FF.Shatter(quality, level, weapon)
+  local sum = t and worth(t)
+  if sum then return sum, t[1], t end
+end
+-- Dasselbe für die Kaufvorschläge, aus den gemerkten Werten. Der Puffer ist größer als beim Flippen, weil es ein Mittelwert ist.
+-- Ergebnis: Erlös, Höchstpreis, mögliche Materialien
+FF.ENCH = 1.15
+local asks, asksAt = 0, 0
+local shapes = {}
+function FF.Melt(id, level)
+  local g = FF.db.gear[id]
+  if g == nil then
+    if not FF.IsGear(id) then return nil end
+    -- unbekannte Items nur in kleinen Mengen nachfragen
+    if GetTime() - asksAt > 1 then asks, asksAt = 0, GetTime() end
+    if asks >= 20 then return nil end
+    asks = asks + 1; FF.LearnGear(id); g = FF.db.gear[id]
+  end
+  if not g or g == 0 then return nil end
+  if level and level > 0 then g = math.floor(g / 10000) * 10000 + level * 10 + g % 10 end
+  local t = shapes[g]
+  if not t then t = FF.Shatter(math.floor(g / 10000), math.floor(g % 10000 / 10), g % 10 == 1); shapes[g] = t end
+  local sum = t and worth(t)
+  if sum then return sum, math.min(math.floor(sum / FF.ENCH), sum - FF.MIN), t end
+end
+-- wie oft ein einzelnes Teil weniger bringt, als es kostet (0 bis 1)
+function FF.MeltLoss(t, price)
+  local p = 0
+  for _, m in ipairs(t) do
+    local net = matNet(m[1]) or 0
+    for k = m[2], m[3] do if net * k < price then p = p + m[4] / (m[3] - m[2] + 1) end end
+  end
+  return p
 end
 
 -- ---------- Rezepte und Listen ----------
@@ -786,7 +843,7 @@ function FF.Paid(id)
   return FF.db.paid[id]
 end
 -- plan = angepeilter Verkaufspreis, shop = Ware, die zum Händler soll und deshalb nicht auf den Verkauf im AH wartet
-function FF.Bought(id, n, total, byMail, plan, shop)
+function FF.Bought(id, n, total, byMail, plan, shop, melt)
   if byMail then
     -- im Addon gekaufte Ware ist schon verbucht, ihre Post nicht noch einmal zählen
     local known = math.min(n, FF.db.pend[id] or 0)
@@ -798,7 +855,7 @@ function FF.Bought(id, n, total, byMail, plan, shop)
   total = math.floor(total + 0.5)
   if not shop then addStock(id, n, total) end
   FF.db.paid[id] = math.floor(total / n + 0.5)
-  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total, plan = plan, shop = shop, left = not shop and n or nil })
+  log({ t = GetServerTime(), k = "B", id = id, n = n, sum = total, plan = plan, shop = shop, melt = melt or nil, left = not shop and n or nil })
 end
 function FF.Sold(id, name, n, gross, fee)
   local e = { t = GetServerTime(), k = "S", id = id, name = name, n = n, sum = gross - fee, fee = fee, cost = 0, own = n }
@@ -898,8 +955,9 @@ function FF.Init()
   end
   db.cur = math.min(db.cur or 1, #db.lists)
   for k, v in pairs({ dur = 3, days = 7, fsort = 1 }) do if db[k] == nil then db[k] = v end end
-  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "merchant", "known", "depRate" }) do db[k] = db[k] or {} end
+  for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "gear", "merchant", "known", "depRate" }) do db[k] = db[k] or {} end
   if db.autoscan == nil then db.autoscan = true end
+  if db.melt == nil then db.melt = true end -- Ausrüstung zum Entzaubern vorschlagen
   db.automail = nil -- die Post wird nur noch auf Knopfdruck geholt
   if db.key ~= "F" and db.key ~= "" then db.key = "SPACE" end; db.keep = db.keep or {}
   if db.auto == nil then db.auto = true end -- öffnet sich mit dem Auktionshaus

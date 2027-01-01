@@ -220,7 +220,7 @@ local function loadMore(d, isCommodity, key, t, again)
   local m, got = FF.more, 0
   for _, o in ipairs(t) do got = got + o[2] end
   local last = t[#t]
-  local need = last and (d.kind == "vendor" and last[1] <= d.price - FF.MIN or d.kind ~= "vendor" and got < (slot(d).want or d.list and d.n or 0))
+  local need = last and (d.kind == "vendor" and last[1] <= d.price - FF.MIN or d.kind == "ench" and last[1] <= d.max or d.kind ~= "vendor" and d.kind ~= "ench" and got < (slot(d).want or d.list and d.n or 0))
   local full
   if isCommodity then full = AH.HasFullCommoditySearchResults(d.id) else full = AH.HasFullItemSearchResults(key) end
   if not need or full then if m and m.key == d.key then FF.more = nil end return end
@@ -410,10 +410,10 @@ local function bought()
   local s = stage
   if not s then return end
   local d, n, want = s.d, s.n, s.want or 0
-  FF.Bought(d.id, n, s.total, nil, d.kind == "flip" and d.fl and d.fl.target or d.kind == "fest" and d.c.target or nil, d.kind == "vendor" and d.price or nil); stage = nil
+  FF.Bought(d.id, n, s.total, nil, d.kind == "flip" and d.fl and d.fl.target or d.kind == "fest" and d.c.target or nil, (d.kind == "vendor" or d.kind == "ench") and d.price or nil, d.kind == "ench"); stage = nil
   local rest = s.batch and want > n and want - n or 0
   local plan = d.kind == "flip" and d.fl and d.fl.target or d.kind == "fest" and d.c.target
-  local where = d.kind == "vendor" and " Verkaufe sie beim Händler, er zahlt " .. M(d.price) .. " pro Stück." or plan and " Verkaufe sie im Auktionshaus für etwa " .. M(plan) .. " pro Stück, nicht beim Händler." or ""
+  local where = d.kind == "vendor" and " Verkaufe sie beim Händler, er zahlt " .. M(d.price) .. " pro Stück." or d.kind == "ench" and " Entzaubere sie und verkaufe die Materialien im Auktionshaus, das bringt im Schnitt etwa " .. M(d.price) .. " pro Stück." or plan and " Verkaufe sie im Auktionshaus für etwa " .. M(plan) .. " pro Stück, nicht beim Händler." or ""
   say(n .. "x " .. nameOf(d) .. " für " .. M(s.total) .. " gekauft. Die Ware kommt per Post." .. where .. (rest > 0 and " Es fehlen noch " .. rest .. ", klicke dafür noch einmal." or ""))
   -- Ausrüstung: gekaufte Teile streichen, dann geht der nächste Klick sofort. Steckten mehrere gleiche in einer Zeile, neu laden
   local L, keep = slot(d).L, nil
@@ -437,7 +437,7 @@ local function bought()
     if e.n <= 0 then FF.DropEntry(l, e) elseif rest == 0 then slot(d).want = nil end
     if e.n <= 0 then openNext(d.key) else query(d) end
   elseif keep then draw()
-  elseif rest > 0 or d.find or d.kind == "vendor" then query(d) -- Händlerware bleibt stehen, solange noch etwas Billiges da ist
+  elseif rest > 0 or d.find or d.kind == "vendor" or d.kind == "ench" then query(d) -- Händlerware bleibt stehen, solange noch etwas Billiges da ist
   else done[d.key] = GetTime(); openNext(d.key) end
   refresh()
 end
@@ -517,7 +517,8 @@ local function buyFace(d, c, n, top)
     elseif top then
       local good = 0
       for _, o in ipairs(L.offers) do if o[1] > top then break end good = good + o[2] end
-      if d.kind == "vendor" and n > good then c.sub, c.warn, c.style, c.off = good == 0 and "Lohnt nicht mehr, der Händler zahlt nur " .. G(d.price) or "Nur " .. good .. " bringen je mindestens " .. G(FF.MIN), "amber", "plain", true
+      if d.kind == "ench" and n > good then c.sub, c.warn, c.style, c.off = good == 0 and "Lohnt nicht mehr, Entzaubern bringt nur etwa " .. G(d.price) or "Nur " .. good .. " lohnen sich, höchstens " .. G(top) .. " pro Stück", "amber", "plain", true
+      elseif d.kind == "vendor" and n > good then c.sub, c.warn, c.style, c.off = good == 0 and "Lohnt nicht mehr, der Händler zahlt nur " .. G(d.price) or "Nur " .. good .. " bringen je mindestens " .. G(FF.MIN), "amber", "plain", true
       elseif good == 0 then c.sub, c.warn, c.style = "Zu teuer geworden, es lohnt sich nicht mehr", "amber", "plain"
       elseif n > good then c.sub, c.warn = "Nur die ersten " .. good .. " Stück lohnen sich", "amber" end
     end
@@ -550,6 +551,17 @@ function FACE.vendor(d, n)
     if got >= n then c.sub, c.gain, c.gl = "Kostet " .. R(sum) .. " · Händler zahlt " .. R(d.price * n), G(d.price * n - sum), "Gewinn zusammen" end
   elseif atAH and d.ask then c.sub = c.sub .. " · Menge wird geprüft" end
   return buyFace(d, c, n, d.price - FF.MIN)
+end
+-- kaufen, entzaubern, Materialien verkaufen: der Erlös ist ein Mittelwert
+function FACE.ench(d, n)
+  local b = first(d) or d.x.minp
+  local c = { sub = "Einkauf " .. G(b) .. " · Materialien etwa " .. G(d.price), word = "Entzaubern", wc = "gold", wl = "im Schnitt", risk = d.risk, gain = G(d.price - b), net = d.price, sell = d.price, gl = "Gewinn pro Stück", bad = d.price < b }
+  local L = slot(d).L
+  if L and not d.no then
+    local sum, got = FF.CostFor(L.offers, n)
+    if got >= n then c.sub, c.gain, c.gl = "Kostet " .. R(sum) .. " · Materialien etwa " .. R(d.price * n), G(d.price * n - sum), "Gewinn zusammen" end
+  elseif atAH and d.ask then c.sub = c.sub .. " · wird geprüft" end
+  return buyFace(d, c, n, d.max)
 end
 function FACE.shop(d, n)
   local b = first(d) or d.x.minp
@@ -594,6 +606,17 @@ local function toShop(d)
   if not price or shop <= 0 then return nil end
   return shop > FF.Net(price) - FF.Lost(d.id, x or { sold = 0 }, (FF.Risk(d.id, x))) and shop or nil
 end
+-- Was Entzaubern für ein Stück aus der Tasche bringt, wenn das mehr ist als Auktionshaus und Händler
+local function toMelt(d)
+  if not db.melt or not d.link then return nil end
+  local price, x = priceOf(d), d.x
+  if not price then return nil end
+  local sum = FF.Disenchant(d.link)
+  if not sum then return nil end
+  local shop = db.vendor[d.id] or select(11, C_Item.GetItemInfo(d.id)) or 0
+  local sale = FF.Net(price) - FF.Lost(d.id, x or { sold = 0 }, (FF.Risk(d.id, x)))
+  return sum / FF.ENCH > math.max(shop, sale) and sum or nil
+end
 function FACE.bag(d, n)
   local price, guess = priceOf(d)
   local w, x = wait(d), d.x
@@ -603,7 +626,8 @@ function FACE.bag(d, n)
   local net = FF.Net(price)
   c.sub = G(price) .. " pro Stück" .. (n > 1 and FF.Bundle(d) and " · als Bündel" or "") .. (guess and " · geschätzt" or "")
   c.risk, c.gain, c.gl = risk, G(net * n), "Du bekommst"
-  d.shop = toShop(d)
+  d.melt = toMelt(d); d.shop = not d.melt and toShop(d) or nil
+  if d.melt then c.sub, c.style, c.word, c.wc, c.wl, c.gain, c.gl = "Entzaubern bringt etwa " .. G(d.melt) .. " · im AH bleiben " .. G(net), "plain", "Entzaubern", "gold", "bringt mehr", G(d.melt * n), "im Schnitt" end
   if d.shop then c.sub, c.style, c.word, c.wc, c.wl, c.gain, c.gl = "Händler zahlt " .. G(d.shop) .. " · im AH bleiben " .. G(net), "plain", "Händler", "accent", "zahlt mehr", G(d.shop * n), "Händler zahlt" end
   if w == "Bestätigen" then c.sub, c.warn = "Das Spiel fragt nach: wirklich so einstellen?", "amber" end
   return c
@@ -665,6 +689,20 @@ function MORE.vendor(d, n)
   local sum, got = b * n, 0
   if L then sum, got = FF.CostFor(L.offers, n) end
   return { offers = true, max = d.price - FF.MIN, t3 = { { "Einkauf zusammen", G(sum) }, { "Händler zahlt", G(d.price * n) }, { "AH-Gebühr", "keine" }, { "Gewinn zusammen", G(d.price * n - sum), "accent" } }, note = d.no and "Suche diese Ausrüstung und kaufe nur, was höchstens " .. G(d.price - FF.MIN) .. " kostet." or "Sicherer Gewinn: Jeder Händler nimmt es zu diesem Preis, sooft du willst." }
+end
+-- „75 %: 2-3x Seltsamer Staub“
+local function meltRows(t, shapes)
+  for _, m in ipairs(shapes) do if m[4] >= .01 then t[#t + 1] = { math.floor(m[4] * 100 + 0.5) .. " % Chance", (m[2] == m[3] and m[2] or m[2] .. "-" .. m[3]) .. "x " .. (itemName(m[1]) or "lädt …") } end end
+  return t
+end
+function MORE.ench(d, n)
+  local L, b = slot(d).L, first(d) or d.x.minp
+  local sum, got = b * n, 0
+  if L then sum, got = FF.CostFor(L.offers, n) end
+  local t = meltRows({ { "Einkauf zusammen", G(sum) } }, d.shapes)
+  t[#t + 1] = { "Materialien im Schnitt", G(d.price * n) }
+  t[#t + 1] = { "Gewinn im Schnitt", G(d.price * n - sum), "accent" }
+  return { offers = true, max = d.max, t3 = t, note = "Ein Mittelwert: Bei etwa " .. math.floor(FF.MeltLoss(d.shapes, b) * 100 + 0.5) .. " von 100 Teilen ist das Material weniger wert als der Einkauf. Entzaubern kann nur ein Charakter mit Verzauberkunst." }
 end
 function MORE.shop(d, n)
   return { offers = true, max = d.price - 1, t3 = { { "Beim Händler kostet es", G(d.price * n) }, (db.vendor[d.id] or 0) > 0 and { "Händler zahlt nur", G(db.vendor[d.id] * n), "red" } or nil }, note = "Nur zum Selbstverbrauchen, nicht zum Weiterverkaufen: Der Händler verkauft es teurer, kauft es dir aber billiger ab.", a = { "Auf die Liste", function() note(d) end } }
@@ -990,7 +1028,7 @@ function POOL.card()
     local L = e.first and o.net and not o.warn and slot(d).L
     if L then
       local sum, got = FF.CostFor(L.offers, n)
-      if got >= n and d.kind ~= "vendor" then o.sub, o.gain, o.gl = "Kostet " .. G(sum) .. " · im AH je " .. G(o.sell), G(o.net * n - sum), "Gewinn zusammen" end
+      if got >= n and d.kind ~= "vendor" and d.kind ~= "ench" then o.sub, o.gain, o.gl = "Kostet " .. G(sum) .. " · im AH je " .. G(o.sell), G(o.net * n - sum), "Gewinn zusammen" end
     end
     c.ic.icon:SetTexture(d.icon or d.id and C_Item.GetItemIconByID(d.id) or 134400)
     local col = d.id and quality(d.link and not d.no and d.link or d.id) or K.C.text
@@ -1204,13 +1242,21 @@ local SORTS = {
 local function deals()
   local out, money = {}, GetMoney()
   local function put(d, gain, n, risk) d.ask, d.buy = not d.no, true; d.n = n; if fresh(d) then n = amount(d) end out[#out + 1] = { d = d, gain = gain, n = n, risk = risk, sure = fresh(d) ~= nil or (d.x.nextAt ~= nil) } end
+  -- Entzaubern nur, wenn es mehr bringt als der Händler, der sicher zahlt
+  local flips = {}
+  local function melt(id, minp, level)
+    if not db.melt or not minp or minp <= 0 then return nil end
+    local sum, max, shapes = FF.Melt(id, level)
+    if sum and minp <= max and sum / FF.ENCH > (db.vendor[id] or 0) then return sum, max, shapes end
+  end
   for id, x in pairs(FF.items) do
     local key = "f" .. id
     if x.usual and not x.none and x.minp <= money and not gone(key) then
       local fl = FF.Flip(id, 1)
       -- zahlt der Händler mindestens so viel, wie im Auktionshaus übrig bleibt, steht die Ware nur dort
       local shop = db.vendor[id] or 0
-      if fl and fl.deal and fl.profit >= 300 and fl.buy <= fl.max and not (shop - x.minp >= FF.MIN and shop >= fl.profit + fl.buy) and hit(id) then
+      if fl and fl.deal and fl.profit >= 300 and fl.buy <= fl.max and not (shop - x.minp >= FF.MIN and shop >= fl.profit + fl.buy) and (melt(id, x.minp) or 0) <= fl.profit + fl.buy and hit(id) then
+        flips[id] = true
         local most, have = room(id, fl.buy)
         if most > 0 and (have == 0 or x.sold >= 50 and have < x.sold / 25) then
           local d = { key = key, kind = "flip", id = id, x = x }
@@ -1241,14 +1287,43 @@ local function deals()
   end
   for _, v in ipairs(FF.VendorStock()) do
     local price = not v.no and db.vendor[v.id]
-    if price and v.x.minp < price and hit(v.id) then shopDeal({ key = "v" .. v.id, id = v.id, x = v.x }, price) end
+    if price and v.x.minp < price and not melt(v.id, v.x.minp) and hit(v.id) then shopDeal({ key = "v" .. v.id, id = v.id, x = v.x }, price) end
   end
   if atAH and not atNeutral and FF.scanned then
     for k, r in pairs(FF.scanned) do
       local price = db.vendor[r.key.itemID]
-      if price and price - r.minp >= FF.MIN then
+      if price and price - r.minp >= FF.MIN and not melt(r.key.itemID, r.minp, r.key.itemLevel) then
         local info = AH.GetItemKeyInfo(r.key)
         if hit(r.key.itemID, info and info.itemName) then shopDeal({ key = "vg" .. k, id = r.key.itemID, itemKey = r.key, name = info and info.itemName, icon = info and info.iconFileID, green = true, x = { minp = r.minp, mkt = r.minp, target = r.minp, sold = 0, dir = 0, lo = 0, hi = 0, qty = r.qty, rare = true } }, price) end
+      end
+    end
+  end
+  -- entzaubern: höchstens so viele, wie sich die Materialien am Tag verkaufen, und ein Fünftel des Goldes
+  local function enchDeal(d, level)
+    local x = d.x
+    if gone(d.key) or x.none or x.minp > money then return end
+    local sum, max, shapes = melt(d.id, x.minp, level)
+    if not sum then return end
+    local m = shapes[1]
+    local mat = FF.items[m[1]]
+    local cap = math.max(1, math.floor(mat.sold / 25 / ((m[2] + m[3]) / 2 * m[4])))
+    d.kind, d.price, d.max, d.shapes = "ench", sum, max, shapes
+    d.tip = function(L) return FF.FlipCount(L.offers, max, cap * 25, FF.Share(GetMoney())) end
+    local L, each = fresh(d), sum - x.minp
+    if x.minp > FF.Share(money) or L and d.tip(L) < 1 then return end
+    if L then local n = amount(d); local cost, got = FF.CostFor(L.offers, n); if got > 0 then each = sum - cost / got end end
+    local loss = FF.MeltLoss(shapes, x.minp)
+    d.risk = math.max(loss <= 0.15 and 1 or loss <= 0.5 and 2 or 3, (FF.Risk(m[1], mat)))
+    put(d, each, 1, d.risk)
+  end
+  if db.melt then
+    for id, x in pairs(FF.items) do if not flips[id] and hit(id) then enchDeal({ key = "e" .. id, id = id, x = x }) end end
+    if atAH and not atNeutral and FF.scanned then
+      for k, r in pairs(FF.scanned) do
+        if r.minp > 0 and FF.Melt(r.key.itemID, r.key.itemLevel) then
+          local info = AH.GetItemKeyInfo(r.key)
+          if hit(r.key.itemID, info and info.itemName) then enchDeal({ key = "eg" .. k, id = r.key.itemID, itemKey = r.key, name = info and info.itemName, icon = info and info.iconFileID, green = true, x = { minp = r.minp, mkt = r.minp, target = r.minp, sold = 0, dir = 0, lo = 0, hi = 0, qty = r.qty, rare = true } }, r.key.itemLevel) end
+        end
       end
     end
   end
@@ -1312,6 +1387,8 @@ function FF.MakeList(d, n)
   if not l then say("Du hast schon alle Zutaten dafür.") return end
   FF.Go("buy")
 end
+-- in welchen Abschnitt der Kaufen-Seite ein Fund gehört
+local function sect(d) return (d.kind == "vendor" or d.kind == "ench") and d.kind or "flip" end
 function BUILD.buy()
   if FF.find then
     local s = FF.find
@@ -1333,6 +1410,10 @@ function BUILD.buy()
   end
   if filter ~= "" then add("chips", { items = { { "Im ganzen Auktionshaus suchen", true, function() FF.Search() end } } }) end
   FF.Home()
+  add("chips", { id = "was", items = {
+    { "Entzaubern: " .. (db.melt and "an" or "aus"), db.melt, function() db.melt = not db.melt; cancelQuote(); open = nil; refresh() end },
+    { "Nur für mich selbst: " .. (db.own and "an" or "aus"), db.own, function() db.own = not db.own; cancelQuote(); open = nil; refresh() end },
+  } })
   for i = #db.lists, 1, -1 do if db.lists[i].build then listSection(db.lists[i], i) end end
   for i, l in ipairs(db.lists) do if not l.build and l.open then listSection(l, i) end end
   local all, queue, now = deals(), {}, GetTime()
@@ -1342,22 +1423,34 @@ function BUILD.buy()
   FF.next = nxt and nxt.d or nil
   local key = FF.KeyName()
   if nxt then
-local to = nxt.d.kind == "vendor" and "für den Händler" or "fürs Auktionshaus"
+    local to = nxt.d.kind == "vendor" and "für den Händler" or nxt.d.kind == "ench" and "zum Entzaubern" or "fürs Auktionshaus"
     add("head", { text = "Nächster Kauf: " .. to, sub = key and key .. " kauft, Tab überspringt" or "geprüft und günstig", color = "accent" })
     add("card", { d = nxt.d, first = true })
     if FF.rang ~= nxt.d.key then FF.rang = nxt.d.key; if db.sound and PlaySound then PlaySound(SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND or 120, "Master") end end
   end
+  -- für den eigenen Verbrauch
+  local shop = {}
+  for id, price in pairs(db.own and db.merchant or {}) do
+    local x = FF.items[id]
+    if x and x.minp > 0 and x.minp < price * 0.95 and hit(id) then shop[#shop + 1] = { key = "h" .. id, kind = "shop", id = id, x = x, price = price, ask = true, buy = true, step = 5, n = 20, g = price - x.minp } end
+  end
+  table.sort(shop, function(a, b) if a.g == b.g then return a.id < b.id end return a.g > b.g end)
+  if db.own and #shop == 0 then add("text", { text = "Nur für dich selbst: Gerade ist nichts billiger als beim Händler. Verglichen wird, was du bei Händlern schon gesehen hast." }) end
+  if #shop > 0 then
+    add("head", { text = "Nur für dich selbst", sub = "billiger als beim Händler, nicht weiterverkaufen", id = "shop" })
+    for i, d in ipairs(shop) do if i <= 5 then add("card", { d = d }) end end
+  end
   -- getrennt danach, wo die Ware teurer verkauft wird
   local s = SORTS[db.fsort] or SORTS[1]
   local link = #all > 1 and { "Sortiert: " .. s[1], function() db.fsort = (db.fsort or 1) % #SORTS + 1; refresh() end } or nil
-  for _, part in ipairs({ { true, "An den Händler verkaufen", "Jeder Händler zahlt dir dafür mehr, als es hier kostet. Der Gewinn ist sicher." }, { false, "Im Auktionshaus verkaufen", "Gewinn gibt es nur im Auktionshaus. Nicht zum Händler bringen, er zahlt dafür weniger." } }) do
+  for _, part in ipairs({ { "vendor", "An den Händler verkaufen", "Jeder Händler zahlt dir dafür mehr, als es hier kostet. Der Gewinn ist sicher." }, { "ench", "Kaufen und entzaubern", "Entzaubere die Teile und verkaufe die Materialien im Auktionshaus. Das kann nur ein Charakter mit Verzauberkunst." }, { "flip", "Im Auktionshaus verkaufen", "Gewinn gibt es nur im Auktionshaus. Nicht zum Händler bringen, er zahlt dafür weniger." } }) do
     local n, shown = 0, 0
-    for i, e in ipairs(all) do if i ~= at and (e.d.kind == "vendor") == part[1] then n = n + 1 end end
+    for i, e in ipairs(all) do if i ~= at and sect(e.d) == part[1] then n = n + 1 end end
     if n > 0 then
-      add("head", { text = part[2], n = n, color = part[1] and "accent" or "gold", link = link }); link = nil
+      add("head", { text = part[2], n = n, color = part[1] == "vendor" and "accent" or "gold", link = link }); link = nil
       add("text", { text = part[3] })
       for pass = 1, 2 do -- geprüfte zuerst
-        for i, e in ipairs(all) do if i ~= at and (e.d.kind == "vendor") == part[1] and e.sure == (pass == 1) and shown < 40 then shown = shown + 1; add("card", { d = e.d }) end end
+        for i, e in ipairs(all) do if i ~= at and sect(e.d) == part[1] and e.sure == (pass == 1) and shown < 40 then shown = shown + 1; add("card", { d = e.d }) end end
       end
     end
   end
@@ -1372,17 +1465,6 @@ local to = nxt.d.kind == "vendor" and "für den Händler" or "fürs Auktionshaus
   if #all == 0 then
     add("text", { text = filter ~= "" and "Nichts davon lohnt sich gerade." or atAH and (scan and "Market Goblin prüft gerade die Preise. Gleich stehen hier die Funde." or "Gerade ist nichts billig genug. Market Goblin sucht weiter und meldet sich, sobald etwas auftaucht.") or "In den stündlichen Preisen ist gerade nichts billig genug. Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." })
     if next(FF.Known()) and filter == "" then add("chips", { items = { { "Stattdessen etwas herstellen", false, function() FF.Go("make") end } } }) end
-  end
-  -- für den eigenen Verbrauch
-  local shop = {}
-  for id, price in pairs(db.merchant) do
-    local x = FF.items[id]
-    if x and x.minp > 0 and x.minp < price * 0.95 and hit(id) then shop[#shop + 1] = { key = "h" .. id, kind = "shop", id = id, x = x, price = price, ask = true, buy = true, step = 5, n = 20, g = price - x.minp } end
-  end
-  table.sort(shop, function(a, b) if a.g == b.g then return a.id < b.id end return a.g > b.g end)
-  if #shop > 0 then
-    add("head", { text = "Nur für dich selbst", sub = "billiger als beim Händler, nicht weiterverkaufen", id = "shop" })
-    for i, d in ipairs(shop) do if i <= 5 then add("card", { d = d }) end end
   end
   if not FF.vendorWait then FF.VendorLoad(function(ready) if ready and page == "buy" and not stage then refresh() end end) end
   return "Du hast " .. G(GetMoney()) .. " · " .. (#all == 1 and "1 Sache lohnt sich" or #all .. " Sachen lohnen sich"), FF.ScanText()
@@ -1460,8 +1542,12 @@ function BUILD.sell()
     for _, d in ipairs(bags) do local s = slot(d); if not fresh(d) and not (s.tried and GetTime() - s.tried < 120) and #FF.queue < 40 then FF.queue[#FF.queue + 1] = d end end
     if #FF.queue > 0 then FF.Probe() end
   end
-  local shop, house = {}, {}
-  for _, d in ipairs(bags) do local t = toShop(d) and shop or house; t[#t + 1] = d end
+  local melt, shop, house = {}, {}, {}
+  for _, d in ipairs(bags) do local t = toMelt(d) and melt or toShop(d) and shop or house; t[#t + 1] = d end
+  if #melt > 0 then
+    add("head", { text = "Entzaubern", n = #melt, color = "gold" }); add("text", { text = "Die Materialien bringen im Auktionshaus mehr als das ganze Teil. Entzaubern kann nur ein Charakter mit Verzauberkunst." })
+    for _, d in ipairs(melt) do add("card", { d = d }) end
+  end
   if #shop > 0 then
     add("head", { text = "Beim Händler verkaufen", n = #shop, color = "accent" }); add("text", { text = "Hier zahlt der Händler mehr, als dir im Auktionshaus übrig bleibt." })
     for _, d in ipairs(shop) do add("card", { d = d }) end
@@ -1509,7 +1595,7 @@ function FACE.log(d)
   local when = date(GetServerTime() - e.t < 86400 and "%H:%M" or "%d.%m. %H:%M", e.t)
   if e.k == "B" then
     local left = e.left or 0
-    if e.shop then return { sub = when .. " · je " .. G(e.sum / e.n) .. " · Händler zahlt " .. G(e.shop), word = "Gekauft", wc = "gold", wl = "für den Händler", gain = G(e.sum), gl = "Ausgegeben", fixed = e.n } end
+    if e.shop then return { sub = when .. " · je " .. G(e.sum / e.n) .. (e.melt and " · Materialien etwa " or " · Händler zahlt ") .. G(e.shop), word = "Gekauft", wc = "gold", wl = e.melt and "zum Entzaubern" or "für den Händler", gain = G(e.sum), gl = "Ausgegeben", fixed = e.n } end
     local state = e.left == nil and "" or left <= 0 and " · verkauft" or left < e.n and " · noch " .. left .. " da" or " · noch alle da"
     return { sub = when .. " · je " .. G(e.sum / e.n) .. (e.plan and " · im AH geplant " .. G(e.plan) or ""), word = "Gekauft", wc = "gold", wl = (state:gsub("^ · ", "")), gain = G(e.sum), gl = "Ausgegeben", fixed = e.n }
   end
@@ -1523,7 +1609,7 @@ function MORE.log(d, n)
   local e = d.e
   m.t2[1] = { e.k == "B" and "Bezahlt" or "Verkauft für", G(e.k == "B" and e.sum or e.sum + e.fee) }
   if e.k == "B" then
-    if e.shop then m.t2[2] = { "Händler zahlt", G(e.shop * e.n) }; m.t2[3] = { "Gewinn", G(e.shop * e.n - e.sum) } elseif e.plan then m.t2[2] = { "Geplanter Verkauf", G(e.plan * e.n) }; m.t2[3] = { "Gewinn, wenn es klappt", G(FF.Net(e.plan) * e.n - e.sum) } end
+    if e.shop then m.t2[2] = { e.melt and "Materialien im Schnitt" or "Händler zahlt", G(e.shop * e.n) }; m.t2[3] = { "Gewinn", G(e.shop * e.n - e.sum) } elseif e.plan then m.t2[2] = { "Geplanter Verkauf", G(e.plan * e.n) }; m.t2[3] = { "Gewinn, wenn es klappt", G(FF.Net(e.plan) * e.n - e.sum) } end
   else m.t2[2] = { "AH-Gebühr", G(e.fee) }; m.t2[3] = { "Einkauf", e.cost > 0 and G(e.cost) or "unbekannt" } end
   return m
 end
@@ -1697,6 +1783,11 @@ local GROUPS, ONCE, QUICK = { 7, 0, 5, 15, 9, 1, 12, 13, 3, 6, 11, 16, 4, 2 }, 1
 -- die aussichtsreichsten Waren zuerst: wie nah der letzte Preis an dem liegt, ab dem sich ein Kauf lohnt
 function FF.Hot()
   local t, fest = {}, FF.Fest and FF.Fest() or {}
+  local function near(id, minp, level) -- Preis im Verhältnis zu dem, was Entzaubern hergibt
+    if not db.melt then return 99 end
+    local _, max = FF.Melt(id, level)
+    return max and max > 0 and minp / max or 99
+  end
   for id, x in pairs(FF.items) do
     local score, shop = 99, db.vendor[id] or 0
     if x.minp and x.minp > 0 then
@@ -1704,13 +1795,21 @@ function FF.Hot()
       if shop > FF.MIN then score = math.min(score, x.minp / (shop - FF.MIN)) end
       if db.merchant[id] then score = math.min(score, x.minp / db.merchant[id]) end
       if fest[id] then score = math.min(score, 1) end
+      score = math.min(score, near(id, x.minp))
     end
     if score < 2.5 then
       local key = FF.KeyOf(id)
       if key then t[#t + 1] = { id = id, key = key, score = score } end
     end
   end
-  table.sort(t, function(a, b) if a.score == b.score then return a.id < b.id end return a.score < b.score end)
+  -- Ausrüstung mit Zusatz, die der letzte ganze Durchgang gesehen hat
+  for k, v in pairs(FF.scanned or {}) do
+    local id = v.key.itemID
+    local shop = db.vendor[id] or 0
+    local score = math.min(near(id, v.minp, v.key.itemLevel), shop > FF.MIN and v.minp / (shop - FF.MIN) or 99)
+    if score < 1.5 then t[#t + 1] = { id = id, key = v.key, v = k, score = score } end
+  end
+  table.sort(t, function(a, b) if a.score == b.score then if a.id == b.id then return (a.v or "") < (b.v or "") end return a.id < b.id end return a.score < b.score end)
   while #t > QUICK do table.remove(t) end
   return t
 end
@@ -1718,7 +1817,7 @@ end
 local function askHot()
   local keys, from = {}, (scan.part - 1) * ONCE
   for i = from + 1, math.min(#scan.hot, from + ONCE) do keys[#keys + 1] = scan.hot[i].key end
-  scan.at = GetTime(); scan.p, scan.q = {}, {}
+  scan.at = GetTime(); scan.p, scan.q, scan.v = {}, {}, {}
   AH.SearchForItemKeys(keys, { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } })
 end
 local lastQuick
@@ -1844,13 +1943,15 @@ local function scanStep(results)
     s.pages = 0
     local from = (s.part - 1) * ONCE
     local to = math.min(#s.hot, from + ONCE)
-    for i = from + 1, to do if s.p[s.hot[i].id] then hits = hits + 1 end end
+    for i = from + 1, to do local h = s.hot[i]; if h.v and s.v[h.v] or not h.v and s.p[h.id] then hits = hits + 1 end end
     -- beim ersten Mal kennt das Spiel manche Waren noch nicht und meldet sie als nicht verfügbar: einmal wiederholen
     if hits * 2 < to - from and not s.twice then s.twice = true; C_Timer.After(0.5, function() if scan == s then FF.MorePages() end end) return end
     for i = from + 1, to do
-      local id = s.hot[i].id
+      local id, k = s.hot[i].id, s.hot[i].v
       local x, p = FF.items[id], s.p[id]
-      if p then x.none, x.qty, FF.low[id] = nil, s.q[id], p elseif hits * 2 >= to - from then x.none = true end
+      if k then
+        if FF.scanned and (s.v[k] or hits * 2 >= to - from) then FF.scanned[k] = s.v[k] end
+      elseif p then x.none, x.qty, FF.low[id] = nil, s.q[id], p elseif hits * 2 >= to - from then x.none = true end
     end
     FF.Merge(FF.items, s.p, GetTime()); FF.rev = (FF.rev or 0) + 1
     if to < #s.hot then s.part, s.twice = s.part + 1, nil else scan, lastQuick = nil, GetTime() end
