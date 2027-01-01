@@ -65,20 +65,17 @@ public static class Prices {
     return "laststart={" + string.Join(",", res) + "},\n";
   }
   static string News(string file) {
-    var news = new List<string>(); var events = new List<string>(); var plans = new List<string>(); var weeks = new List<string>();
+    var news = new List<string>(); var events = new List<string>(); var plans = new List<string>();
     foreach (var line in File.Exists(file) ? File.ReadAllLines(file, Encoding.UTF8) : new string[0]) {
       var p = line.Split('|'); DateTime a, b;
       if (p[0] == "N" && p.Length == 5 && DateTime.TryParseExact(p[1].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out a) && DateTime.TryParseExact(p[2].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out b))
         news.Add("{" + S((a - new DateTime(1970, 1, 1)).TotalSeconds) + "," + S((b - new DateTime(1970, 1, 1)).TotalSeconds + 86399) + "," + Lua(p[3]) + "," + Ids(p[4]) + "}");
       if (p[0] == "K" && p.Length == 4 && DateTime.TryParseExact(p[1].Trim(), "yyyy-MM-dd", Inv, DateTimeStyles.None, out a))
         plans.Add("{" + S((a - new DateTime(1970, 1, 1)).TotalSeconds) + "," + Lua(p[2]) + ",{" + string.Join(",", Regex.Matches(p[3], @"(\d{1,7})=(\d{1,2}(\.\d+)?)").Cast<Match>().Select(m => "{" + m.Groups[1].Value + "," + m.Groups[2].Value + "}")) + "}}");
-      // Wochentage: Name|Abweichung in Prozent Montag bis Sonntag|Wochen teurer, gemessen, Mittel in Prozent|Items
-      if (p[0] == "W" && p.Length == 5 && Regex.IsMatch(p[2], @"^-?\d{1,2}(,-?\d{1,2}){6}$") && Regex.IsMatch(p[3], @"^\d{1,3},\d{1,3},\d{1,2}$"))
-        weeks.Add("{" + Lua(p[1]) + ",{" + p[2] + "}," + p[3] + "," + Ids(p[4]) + "}");
       if (p[0] == "E" && p.Length == 4) events.Add("{{" + string.Join(",", p[1].Split(',').Where(x => x.Trim() != "").Select(Lua)) + "}," + Lua(p[2]) + "," + Ids(p[3]) + "}");
     }
     news.Reverse(); // neueste zuerst
-    return "news={" + string.Join(",", news) + "},\nevents={" + string.Join(",", events) + "},\nplans={" + string.Join(",", plans) + "},\nweekdays={" + string.Join(",", weeks) + "},\n";
+    return "news={" + string.Join(",", news) + "},\nevents={" + string.Join(",", events) + "},\nplans={" + string.Join(",", plans) + "},\n";
   }
 
   public static string Update(string file, string modelFile, string newsFile) {
