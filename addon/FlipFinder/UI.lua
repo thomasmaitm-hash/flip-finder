@@ -318,6 +318,7 @@ function FF.Busy() return scan ~= nil and not FF.pause or stage ~= nil or pendin
 FF.depth, FF.queue, FF.rush = {}, {}, {}
 -- Das Spiel erlaubt etwa 100 Abfragen in der Minute. Der Hintergrund nimmt höchstens 80, damit ein Kauf nie warten muss
 local asksMade = {}
+local function active() return page ~= "buy" or db.autoscan or GetTime() - (FF.asked or -999) < 180 end
 local function mayAsk(urgent) -- 30 davon bleiben für ganz frische Funde frei
   local now = GetTime()
   while asksMade[1] and now - asksMade[1] > 60 do table.remove(asksMade, 1) end
@@ -328,7 +329,7 @@ function FF.Probe()
   FF.probing = true
   C_Timer.After(0.1, function()
     FF.probing = nil
-    if not atAH or not f:IsShown() or #FF.queue == 0 then FF.probe = nil return end
+    if not atAH or not f:IsShown() or #FF.queue == 0 or not active() then FF.probe = nil return end
     local p, now = FF.probe, GetTime()
     if p and now - p.at < 5 then FF.Probe() return end
     FF.probe = nil
@@ -364,7 +365,7 @@ function FF.Seen(keys, price, qty)
 end
 -- Der nächste Kauf wird laufend nachgeprüft, damit kein verkauftes Angebot dasteht; die zwei dahinter etwas seltener
 function FF.Keep()
-  if not atAH or page ~= "buy" or not f:IsShown() or stage or pending or FF.probe or FF.more or not FF.next then return end
+  if not atAH or page ~= "buy" or not f:IsShown() or not active() or stage or pending or FF.probe or FF.more or not FF.next then return end
   local now, pick = GetTime(), nil
   for i, d in ipairs(FF.ahead or {}) do
     local L = slot(d).L
@@ -1491,7 +1492,7 @@ function BUILD.buy()
   if filter ~= "" then add("chips", { items = { { "Im ganzen Auktionshaus suchen", true, function() FF.Search() end } } }) end
   FF.Home()
   add("chips", { id = "was", items = {
-    { "500 beste im Kreis: " .. (db.hotonly and "an" or "aus"), db.hotonly, function() FF.SetLoop(not db.hotonly) end },
+    { "Automatisch suchen: " .. (db.autoscan and "an" or "aus"), db.autoscan, function() FF.SetAuto(not db.autoscan) end },
     { "Entzaubern: " .. (db.melt and "an" or "aus"), db.melt, function() db.melt = not db.melt; cancelQuote(); open = nil; refresh() end },
     { "Nur für mich selbst: " .. (db.own and "an" or "aus"), db.own, function() db.own = not db.own; cancelQuote(); open = nil; refresh() end },
   } })
@@ -1545,7 +1546,7 @@ function BUILD.buy()
   FF.queue = queue
   if #queue > 0 then FF.Probe() end
   if #all == 0 then
-    add("text", { text = filter ~= "" and "Nichts davon lohnt sich gerade." or atAH and (scan and "Market Goblin prüft gerade die Preise. Gleich stehen hier die Funde." or "Gerade ist nichts billig genug. Market Goblin sucht weiter und meldet sich, sobald etwas auftaucht.") or "In den stündlichen Preisen ist gerade nichts billig genug. Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." })
+    add("text", { text = filter ~= "" and "Nichts davon lohnt sich gerade." or atAH and (scan and "Market Goblin prüft gerade die Preise. Gleich stehen hier die Funde." or db.autoscan and "Gerade ist nichts billig genug. Market Goblin sucht weiter und meldet sich, sobald etwas auftaucht." or "Gerade ist nichts billig genug. Schalte oben „Automatisch suchen“ ein, oder klicke auf den Kreispfeil für eine einzelne Suche.") or "In den stündlichen Preisen ist gerade nichts billig genug. Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." })
     if next(FF.Known()) and filter == "" then add("chips", { items = { { "Stattdessen etwas herstellen", false, function() FF.Go("make") end } } }) end
   end
   if not FF.vendorWait then FF.VendorLoad(function(ready) if ready and page == "buy" and not stage then refresh() end end) end
@@ -1751,14 +1752,9 @@ function MOREPAGE.news()
 end
 function MOREPAGE.set()
   local function switch(k, text, sub, fn) add("row", { id = k, text = text, sub = sub, on = db[k] and true or false, set = function(v) db[k] = v; if fn then fn(v) end end }) end
-  switch("auto", "Mit dem Auktionshaus öffnen", "Market Goblin geht sofort auf, wenn du den Auktionator ansprichst.")
-  switch("autoscan", "Laufend nach Angeboten suchen", "Prüft die besten Waren immer wieder neu, solange das Fenster offen ist.", function(v)
-    if v then if atAH then FF.LoopScan(1) end return end
-    -- aus heißt aus: auch ein angefangener Durchgang endet
-    db.hotonly, FF.full, scan, FF.pause, FF.loopId = false, nil, nil, nil, (FF.loopId or 0) + 1
-    refresh()
-  end)
-  switch("hotonly", "Nur die 500 besten Waren im Kreis", "Prüft sie ohne lange Pause neu und lässt das übrige Auktionshaus weg.", FF.SetLoop)
+  switch("auto", "Mit dem Auktionshaus öffnen", "Aus: Du öffnest es selbst über den Reiter unten am Auktionshaus.")
+  switch("autoscan", "Automatisch suchen", "Prüft die besten Waren immer wieder neu, solange dieses Fenster offen ist.", function(v) FF.SetAuto(v) end)
+  switch("hotonly", "Nur die 500 besten Waren", "Aus: Danach wird auch das übrige Auktionshaus gelesen, das dauert länger.", function(v) FF.SetLoop(v) end)
   switch("sound", "Ton bei einem Fund", "Spielt einen Ton, sobald etwas Günstiges geprüft ist.")
   switch("risk", "Auch hohes Risiko zeigen", "Grüne Ausrüstung mit Zusatz wie „des Bären“. Die Kauftaste kauft sie nie.")
   local keys, dur, set = {}, {}, {}
@@ -1938,14 +1934,22 @@ local function startScan(now)
   end
   FF.Head()
 end
--- Dauerlauf: nur die aussichtsreichsten Waren im Kreis. Aus = danach folgt das ganze Auktionshaus
+-- alles anhalten, auch einen angefangenen Durchgang
+function FF.Halt() scan, FF.full, FF.pause, FF.loopId = nil, nil, nil, (FF.loopId or 0) + 1 end
+-- Schalter auf der Kaufen-Seite: nur wenn er an ist, sucht Market Goblin von selbst
+function FF.SetAuto(v)
+  db.autoscan = v
+  if v then if atAH then FF.LoopScan(0.1) end else FF.Halt(); FF.asked = nil end
+  refresh()
+end
+-- nur die aussichtsreichsten Waren; aus = danach folgt das ganze Auktionshaus
 function FF.SetLoop(v)
   db.hotonly = v
   if v then
-    db.autoscan, FF.full = true, nil
+    FF.full = nil
     if scan and not scan.hot then scan, FF.pause = nil, nil end
   end
-  if atAH then FF.LoopScan(1) end
+  if atAH and db.autoscan then FF.LoopScan(1) end
   refresh()
 end
 function FF.StopScan() scan = nil; if db.autoscan and atAH then FF.LoopScan() end end
@@ -1953,10 +1957,10 @@ function FF.ScanText()
   if not atAH then return "Im Auktionshaus sucht Market Goblin laufend nach neuen Angeboten." end
   if atNeutral then return "" end
   if scan and scan.hot then return (db.hotonly and "Runde " .. (FF.round or 0) + 1 .. (FF.took and " (letzte " .. math.ceil(FF.took) .. " s)" or "") .. ": prüft die " or "Prüft die ") .. scan.total .. " aussichtsreichsten Waren … " .. scan.part .. " von " .. math.ceil(#scan.hot / ONCE) end
-  if #FF.queue > 0 then return "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") end
+  if #FF.queue > 0 and active() then return "Prüft noch " .. #FF.queue .. (#FF.queue == 1 and " Fund …" or " Funde …") end
   if FF.full then return "Die aussichtsreichsten Waren sind geprüft. Im Hintergrund folgt der Rest: " .. FF.full.part .. " von " .. #GROUPS end
   if db.autoscan and db.hotonly then return "Runde " .. (FF.round or 0) .. " fertig, gleich beginnt die nächste." end
-  return db.autoscan and "Sucht laufend nach günstigen Angeboten." or "Der Kreispfeil oben sucht neue Angebote."
+  return db.autoscan and "Sucht laufend nach günstigen Angeboten." or "Die automatische Suche ist aus. Der Kreispfeil oben sucht einmal."
 end
 -- Nächste Seite oder nächste 100 Waren holen. Ein Kauf geht vor, der Scan wartet so lange.
 function FF.MorePages(ready)
@@ -2208,8 +2212,11 @@ f:SetScript("OnShow", function()
     if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4]) else f:SetPoint("CENTER", 0, 0) end
   end
   FF.SetKey(); refresh()
+  if atAH and db.autoscan then FF.LoopScan(0.3) end
 end)
 f:SetScript("OnHide", function()
+  if scan then scan = nil end -- auf Blizzards Seiten läuft nichts im Hintergrund
+  FF.loopId = (FF.loopId or 0) + 1
   FF.SetKey(); cancelQuote(); open = nil
   if embedded and not f:IsShown() then embedded = false; lookSelected() end
 end)
@@ -2220,7 +2227,7 @@ round("i_reload.tga", -54, function() return atAH and "Jetzt neu suchen" or "Neu
   done, skipped = {}, {}; for _, s in pairs(slots) do s.tried = nil end
   if FF.find then FF.Search(FF.find.q) return end
   if scan and not scan.hot then scan = nil end -- der schnelle Blick geht vor, die Warengruppe kommt danach noch einmal
-  startScan(true); FF.QueryOwned(); refresh()
+  FF.asked = GetTime(); startScan(true); FF.QueryOwned(); refresh()
 end)
 
 -- ---------- Ereignisse ----------
@@ -2258,8 +2265,7 @@ function E.AUCTION_HOUSE_SHOW()
   -- andere Addons legen ihre Reiter teils erst etwas später an
   for _, t in ipairs({ 0.1, 0.5, 1.5, 3 }) do C_Timer.After(t, function() if atAH then placeTab() end end) end
   FF.QueryOwned()
-  if db.autoscan and not atNeutral then C_Timer.After(0.5, function() startScan(true) end); FF.LoopScan(3)
-    FF.keepId = (FF.keepId or 0) + 1; FF.KeepLoop(FF.keepId) end
+  if not atNeutral then FF.keepId = (FF.keepId or 0) + 1; FF.KeepLoop(FF.keepId) end
 end
 function E.PLAYER_REGEN_ENABLED() FF.SetKey() end
 function E.AUCTION_HOUSE_CLOSED()

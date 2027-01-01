@@ -966,13 +966,11 @@ function FF.Init()
   db.cur = math.min(db.cur or 1, #db.lists)
   for k, v in pairs({ dur = 3, days = 7, fsort = 1 }) do if db[k] == nil then db[k] = v end end
   for _, k in ipairs({ "paid", "scans", "stock", "book", "pend", "names", "vendor", "gear", "merchant", "known", "depRate" }) do db[k] = db[k] or {} end
-  if db.autoscan == nil then db.autoscan = true end
-  -- seit 4.1.2 laufen nur die besten 500 Waren im Kreis, einmal für alle umgestellt; der Schalter steht auf der Kaufen-Seite
-  if not db.loop then db.loop, db.hotonly, db.autoscan = true, true, true end
+  -- seit 4.1.6 geht das Fenster nur noch über seinen Reiter auf und sucht nur mit Schalter von selbst; einmal für alle umgestellt
+  if db.loop ~= 2 then db.loop, db.hotonly, db.autoscan, db.auto = 2, true, false, false end
   if db.melt == nil then db.melt = true end -- Ausrüstung zum Entzaubern vorschlagen
   db.automail = nil -- die Post wird nur noch auf Knopfdruck geholt
   if db.key ~= "F" and db.key ~= "" then db.key = "SPACE" end; db.keep = db.keep or {}
-  if db.auto == nil then db.auto = true end -- öffnet sich mit dem Auktionshaus
   for k, v in pairs({ sound = true }) do if db[k] == nil then db[k] = v end end
   db.greens, db.budget, db.purse, db.way = nil, nil, nil, nil -- gab es nur bis Version 3
   return db

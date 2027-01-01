@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Market Goblin
 ## Notes: Günstige Angebote finden, einkaufen, herstellen und verkaufen. Data by Umbral Market (umbralmarket.com/forever)
-## Version: 4.1.5
+## Version: 4.1.6
 ## SavedVariables: FlipFinderDB
 Data.lua
 Core.lua
