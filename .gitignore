@@ -4,3 +4,5 @@ entwuerfe/
 __pycache__/
 Market-Goblin.zip
 luac.out
+# Local secrets written by `elevenlabs onboard`
+/.env
